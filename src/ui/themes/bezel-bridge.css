@@ -472,13 +472,68 @@ body,
 .mrt-table-paper .mantine-Input-input,
 .mrt-table-paper input:not([type="checkbox"]),
 .mrt-table-paper select {
-  /* Inset tone, not the raised sidebar accent: placeholders need the depth. */
+  /* Inset tone, not the raised sidebar accent: placeholders need the depth.
+     A hairline border is what stops the fill reading as a smudge on the card
+     — the two tones are only ~4% apart in lightness. */
   background-color: var(--field-inset) !important;
   color: var(--foreground) !important;
-  border: none !important;
+  border: 1px solid color-mix(in oklch, var(--foreground) 16%, transparent) !important;
   border-radius: var(--radius-md) !important;
   font-family: Outfit, ui-sans-serif, system-ui, sans-serif !important;
   min-height: 32px;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+
+.mrt-table-paper .mantine-TextInput-input:hover,
+.mrt-table-paper .mantine-Select-input:hover,
+.mrt-table-paper input:not([type="checkbox"]):hover,
+.mrt-table-paper select:hover {
+  border-color: color-mix(in oklch, var(--foreground) 30%, transparent) !important;
+}
+
+/*
+ * Filter row fields.
+ *
+ * MRT renders them through Mantine's `unstyled` variant, which zeroes the input
+ * padding, so placeholders sat flush against the left edge of the fill. They are
+ * also hard-coded wider than the columns they live in (125px per date field,
+ * 80px per range field), which pushed the "Max" date box straight over the Name
+ * filter. Give them real padding, a uniform height, and let the grid tracks own
+ * the width.
+ */
+.mrt-table-paper .mrt-filter-text-input {
+  min-width: 0 !important;
+}
+
+.mrt-table-paper .mrt-filter-text-input input,
+.mrt-table-paper .mrt-filter-text-input .mantine-Select-input {
+  height: 32px !important;
+  padding-inline: 10px !important;
+  font-size: 0.75rem !important;
+}
+
+/* Leave room for the select chevron instead of letting it sit on the value. */
+.mrt-table-paper .mrt-filter-text-input .mantine-Select-input {
+  padding-inline-end: 1.6rem !important;
+}
+
+.mrt-table-paper [class*="MRT_FilterRangeFields-module_root"] {
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+/*
+ * Two date fields share one column, so the calendar button costs a third of the
+ * room the value needs. The field still opens the picker on click.
+ */
+.mrt-table-paper .mrt-filter-text-input[class*="date-filter"] .mantine-Input-section {
+  display: none !important;
+}
+
+.mrt-table-paper .mrt-filter-text-input[class*="date-filter"] .mantine-DateInput-input {
+  height: 32px !important;
 }
 
 .mrt-table-paper .mrt-filter-text-input,
@@ -492,6 +547,7 @@ body,
 }
 
 .mrt-table-paper .mantine-TextInput-input:focus,
+.mrt-table-paper .mantine-Select-input:focus,
 .mrt-table-paper input:focus {
   border-color: var(--primary) !important;
   outline: none !important;
@@ -515,10 +571,23 @@ body,
   max-height: 20px !important;
 }
 
+/* The tick is drawn on the fill, so it needs the fill's ink, not white: white
+   on --primary measured 1.9:1. */
+.mrt-table-paper .mantine-Checkbox-root {
+  --checkbox-icon-color: var(--primary-foreground);
+}
+
+/* The row-select column is wider than the box; centre it instead of leaving
+   all the slack on the right of the tick. */
+.mrt-table-paper thead th:first-child,
+.mrt-table-paper tbody td:first-child {
+  padding-inline: 20px !important;
+}
+
 .mrt-table-paper .mantine-Checkbox-input {
   background-color: var(--card) !important;
   border: 1.5px solid color-mix(in oklch, var(--foreground) 55%, transparent) !important;
-  border-radius: 4px !important;
+  border-radius: 6px !important;
   padding: 0 !important;
 }
 

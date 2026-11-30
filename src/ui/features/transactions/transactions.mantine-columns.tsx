@@ -80,9 +80,9 @@ export function createMrtTransactionColumns({
     id: "date",
     accessorKey: "date",
     header: "Date",
-    // Wide enough for BOTH date-range inputs; at 150px the "Max" box was
-    // clipped out of existence and only "Min" showed.
-    size: isMinimal ? 110 : 190,
+    // Side by side, the date-range fields need ~90px each; at 190px the "Max"
+    // box overlapped the Name filter.
+    size: isMinimal ? 110 : 210,
     filterVariant: "date-range",
     enableColumnFilter: !lockedDateRange,
     filterFn: mrtDateRangeFilterFn,
@@ -150,7 +150,8 @@ export function createMrtTransactionColumns({
     filterVariant: "range",
     mantineFilterTextInputProps: {
       type: "number",
-      placeholder: "",
+      // No `placeholder: ""` override: MRT supplies "Min"/"Max", and two blank
+      // boxes gave no clue which bound was which.
       min: 0,
       step: 1,
     },

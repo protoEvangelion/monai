@@ -3,14 +3,21 @@
  * Cascade layer order — declared up front so every stylesheet lands inside a
  * layer we control.
  *
- * `mantine` sits *first* (lowest priority) because Mantine ships an unlayered
- * global reset: `input, button, textarea, select { font: inherit }`. Unlayered
- * CSS beats *all* layered CSS, so that one line used to silently kill
- * `text-xs` / `text-sm` / `font-semibold` on every `<button>` and field in the
- * app — the reason Chat / Runs controls rendered at the browser's 16px/400
- * default instead of the design system's sizes.
+ * `mantine` sits *first* because Mantine ships an unlayered global reset:
+ * `input, button, textarea, select { font: inherit }`. Unlayered CSS beats
+ * *all* layered CSS, so that one line used to silently kill `text-xs` /
+ * `text-sm` / `font-semibold` on every `<button>` and field in the app — the
+ * reason Chat / Runs controls rendered at the browser's 16px/400 default
+ * instead of the design system's sizes.
+ *
+ * `base` (Tailwind preflight) has to sit *below* `mantine`, though: preflight's
+ * universal reset is `* { margin: 0; padding: 0; border: 0 solid }`, and landing
+ * it above `mantine` zeroed every Mantine component's internal padding. That is
+ * why selects rendered their value flush against the rounded edge and why MRT's
+ * `unstyled` filter inputs needed hand-patched padding. Preflight still resets
+ * everything Mantine does not style; it just no longer overrules components.
  */
-@layer mantine, theme, base, components, utilities;
+@layer base, mantine, theme, components, utilities;
 
 @import "tailwindcss";
 @import "@heroui/styles";
