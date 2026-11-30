@@ -174,8 +174,8 @@ export function ReviewTable({
   const categoryColumnOrder = useMemo(
     () =>
       lockedCategoryFilter
-        ? ["mrt-row-select", "date", "name", "amount"]
-        : ["mrt-row-select", "date", "name", "amount", "category"],
+        ? ["mrt-row-select", "date", "name", "note", "amount"]
+        : ["mrt-row-select", "date", "name", "category", "note", "amount"],
     [lockedCategoryFilter],
   );
   const { columnOrder, columnVisibility, setColumnOrder, setColumnVisibility } =

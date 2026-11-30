@@ -82,7 +82,7 @@ export function createMrtTransactionColumns({
     header: "Date",
     // Side by side, the date-range fields need ~90px each; at 190px the "Max"
     // box overlapped the Name filter.
-    size: isMinimal ? 110 : 210,
+    size: isMinimal ? 90 : 210,
     filterVariant: "date-range",
     enableColumnFilter: !lockedDateRange,
     filterFn: mrtDateRangeFilterFn,
@@ -106,7 +106,7 @@ export function createMrtTransactionColumns({
     accessorFn: (row) => transactionDisplayName(row),
     header: "Name",
     // Room for the text filter input plus a real amount of name.
-    size: isMinimal ? 160 : 260,
+    size: isMinimal ? 120 : 260,
     filterVariant: "text",
     Cell: ({ row }) => {
       const name = transactionDisplayName(row.original);
@@ -145,8 +145,8 @@ export function createMrtTransactionColumns({
     header: "Amount",
     // Wide enough for two number inputs: the range slider variant rendered no
     // inputs at this width, so there was no way to type an amount.
-    size: isMinimal ? 150 : 180,
-    minSize: 150,
+    size: isMinimal ? 100 : 180,
+    minSize: isMinimal ? 90 : 150,
     filterVariant: "range",
     mantineFilterTextInputProps: {
       type: "number",
@@ -196,7 +196,7 @@ export function createMrtTransactionColumns({
     id: "category",
     accessorFn: (row) => row.category?.name ?? "",
     header: "Category",
-    size: 200,
+    size: isMinimal ? 160 : 200,
     enableSorting: false,
     enableColumnFilter: !lockedCategoryFilter,
     filterFn: categoryFilterFn,
@@ -245,27 +245,30 @@ export function createMrtTransactionColumns({
     ),
   };
 
+  const noteColumn: MRT_ColumnDef<Tx> = {
+    id: "note",
+    accessorKey: "note",
+    header: "Note",
+    // Narrow panel: keep the input usable without pushing amount off-screen.
+    size: isMinimal ? 130 : 240,
+    minSize: isMinimal ? 110 : undefined,
+    filterVariant: "text",
+    Cell: ({ row }) => <TransactionNoteCell tx={row.original} />,
+  };
+
   if (isMinimal) {
     return lockedCategoryFilter
-      ? [dateColumn, nameColumn, amountColumn]
-      : [dateColumn, nameColumn, amountColumn, categoryColumn];
+      ? [dateColumn, nameColumn, noteColumn, amountColumn]
+      : [dateColumn, nameColumn, categoryColumn, noteColumn, amountColumn];
   }
 
   const columns: MRT_ColumnDef<Tx>[] = [
     dateColumn,
     nameColumn,
     categoryColumn,
+    noteColumn,
     amountColumn,
   ];
-
-  columns.splice(2, 0, {
-    id: "note",
-    accessorKey: "note",
-    header: "Note",
-    size: 240,
-    filterVariant: "text",
-    Cell: ({ row }) => <TransactionNoteCell tx={row.original} />,
-  });
   columns.push(
     {
       accessorKey: "merchantName",
