@@ -93,25 +93,33 @@ export function applyPlatformChrome() {
   if (typeof window === "undefined") return;
 
   const root = document.documentElement;
-  const iosStandalone = (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  const nav = navigator as Navigator & { standalone?: boolean };
 
-  if (!iosStandalone) {
-    delete root.dataset.iosStandalone;
-    delete root.dataset.iosFullBleed;
-    return;
-  }
-
-  root.dataset.iosStandalone = "1";
+  const isIosLike =
+    /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    // iPadOS 13+ sends a desktop Mac UA; touch points give it away.
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
   const measure = () => {
-    // innerHeight === screen height means nothing was reserved above the page.
-    const coversScreen = window.innerHeight >= window.screen.height - 1;
-    if (coversScreen) root.dataset.iosFullBleed = "1";
+    const standalone =
+      nav.standalone === true ||
+      window.matchMedia("(display-mode: standalone)").matches ||
+      window.matchMedia("(display-mode: fullscreen)").matches;
+
+    // Full bleed means the web view covers the entire screen, so the system
+    // bar is painted on top of the page. iPadOS reports little or no
+    // safe-area inset in that state, and its title bar is ~50pt tall.
+    const fullBleed = window.innerHeight >= window.screen.height - 1;
+
+    if (standalone || (isIosLike && fullBleed)) root.dataset.iosStandalone = "1";
+    else delete root.dataset.iosStandalone;
+
+    if (isIosLike && fullBleed) root.dataset.iosFullBleed = "1";
     else delete root.dataset.iosFullBleed;
   };
 
   measure();
-  // Rotating an iPad changes which bar is drawn, so re-check.
+  // Rotating an iPad changes which system bar is drawn, so re-check.
   window.addEventListener("resize", measure);
   window.addEventListener("orientationchange", measure);
 }
