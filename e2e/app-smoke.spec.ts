@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { fillNameFilter, selectCategoryFilter, waitForReviewTable } from './helpers/review-table'
+import { openSidebarIfHidden, sidebarNav } from './helpers/sidebar'
 
 test.describe('app shell smoke', () => {
   test('navigates every sidebar route', async ({ page }) => {
@@ -15,9 +16,10 @@ test.describe('app shell smoke', () => {
       { name: 'Dashboard', path: '/', heading: 'Transactions to review' },
     ]
 
-    const sidebar = page.getByRole('navigation')
     for (const route of routes) {
-      await sidebar.getByRole('link', { name: route.name }).click()
+      // The drawer closes after each navigation, so reopen it every lap.
+      await sidebarNav(page)
+      await page.getByRole('navigation').getByRole('link', { name: route.name }).click()
       // Each route compiles on demand in dev, so a cold one can take a while.
       await page.waitForURL((url) => url.pathname === route.path, { timeout: 30_000 })
       await expect(
@@ -39,6 +41,8 @@ test.describe('app shell smoke', () => {
   test('settings modal opens, switches tabs, and closes', async ({ page }) => {
     await page.goto('/')
 
+    // Settings lives in the sidebar footer, which is behind the drawer on narrow screens.
+    await openSidebarIfHidden(page)
     await page.getByRole('button', { name: 'Settings' }).click()
     await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
 

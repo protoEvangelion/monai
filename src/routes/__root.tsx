@@ -47,7 +47,10 @@ export const Route = createRootRoute({
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-title", content: "Monai" },
-      { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
+      // `black-translucent` painted the page under the iPad status bar, and the
+      // status bar then swallowed taps on anything up there (the month picker).
+      // `black` reserves the strip instead, so every control is reachable.
+      { name: "apple-mobile-web-app-status-bar-style", content: "black" },
       { name: "format-detection", content: "telephone=no" },
     ],
     links: [
@@ -170,12 +173,17 @@ function RootDocument({ children }: { children: React.ReactNode }) {
                   </div>
                 ) : (
                   <>
-                    <aside className="z-10 hidden w-64 shrink-0 flex-col bg-chrome text-sidebar-foreground xl:flex">
+                    {/*
+                      The sidebar needs real desktop width. iPads top out at
+                      1366 CSS px (12.9" landscape), so from `2xl` (1536) up it
+                      is permanent; anything narrower gets the drawer.
+                    */}
+                    <aside className="z-10 hidden w-64 shrink-0 flex-col bg-chrome text-sidebar-foreground 2xl:flex">
                       <AppSidebar sidebarAccounts={sidebarAccounts} />
                     </aside>
 
                     {sidebarOpen ? (
-                      <div className="fixed inset-0 z-50 xl:hidden">
+                      <div className="fixed inset-0 z-50 2xl:hidden">
                         <button
                           type="button"
                           aria-label="Close sidebar"

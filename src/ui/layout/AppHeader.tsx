@@ -86,13 +86,13 @@ export function AppHeader({
   };
 
   return (
-    <header className="sticky top-0 z-40 flex h-16 shrink-0 items-center gap-2 bg-chrome px-3 sm:gap-3 sm:px-4 xl:px-8">
+    <header className="sticky top-0 z-40 flex h-16 shrink-0 items-center gap-2 bg-chrome px-3 sm:gap-3 sm:px-4 2xl:px-8">
       <div className="flex shrink-0 items-center gap-3">
         <Button
           variant="ghost"
           isIconOnly
           size="sm"
-          className="rounded-full xl:hidden"
+          className="rounded-full 2xl:hidden"
           aria-label="Open sidebar"
           onPress={onOpenSidebar}
         >
