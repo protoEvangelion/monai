@@ -19,6 +19,9 @@ import { PlaidLinkProvider } from "../ui/integrations/plaid/PlaidLinkProvider";
 import { ToastViewport } from "../ui/shared/toast";
 import { getAccounts } from "../server/accounts.fns";
 import { autoSync, syncLatestTransactionsOnLogin } from "../server/plaid.sync.fns";
+import { SPLASH_SCREENS } from "../lib/splash-screens.generated";
+import { registerServiceWorker } from "../lib/pwa";
+import { InstallAppPrompt } from "../ui/shared/InstallAppPrompt";
 
 import appCss from "../styles.css?url";
 
@@ -26,9 +29,26 @@ export const Route = createRootRoute({
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      // viewport-fit=cover lets the installed app paint under the status bar and
+      // home indicator; the shell adds safe-area padding back in.
+      {
+        name: "viewport",
+        content: "width=device-width, initial-scale=1, viewport-fit=cover",
+      },
       { title: "Monai - Financial Dashboard" },
-      { name: "theme-color", content: "#14B8A6" },
+      {
+        name: "description",
+        content: "Local-first financial dashboard. Privacy-first, AI-assisted, and installable.",
+      },
+      // Matches manifest.json's theme_color so the status bar blends with the app.
+      { name: "theme-color", content: "#0f0f17" },
+      // iOS/iPadOS ignore the manifest's display mode; these are what make
+      // "Add to Home Screen" open a chromeless, full-screen app.
+      { name: "apple-mobile-web-app-capable", content: "yes" },
+      { name: "mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-title", content: "Monai" },
+      { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
+      { name: "format-detection", content: "telephone=no" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
@@ -39,7 +59,14 @@ export const Route = createRootRoute({
       },
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
       { rel: "icon", href: "/favicon.ico", sizes: "32x32" },
+      { rel: "apple-touch-icon", sizes: "180x180", href: "/icons/apple-touch-icon.png" },
       { rel: "manifest", href: "/manifest.json" },
+      // Launch images: generated per device metric by scripts/make-icons.ts.
+      ...SPLASH_SCREENS.map((screen) => ({
+        rel: "apple-touch-startup-image",
+        href: screen.file,
+        media: screen.media,
+      })),
     ],
   }),
   shellComponent: RootDocument,
@@ -70,6 +97,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setMounted(true);
+    registerServiceWorker();
   }, []);
 
   useEffect(() => {
@@ -122,7 +150,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             <MantineAppProvider>
             <PlaidLinkProvider>
             <LoginSyncEffect isAuthPage={isAuthPage} />
-            <div className="relative flex h-screen overflow-hidden bg-page text-foreground">
+            <div className="relative flex h-dvh overflow-hidden bg-page pt-[env(safe-area-inset-top)] text-foreground">
               {mounted ? (
                 isAuthPage ? (
                   <div className="z-10 flex grow items-center justify-center p-4">
@@ -166,7 +194,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
                     <div className="z-10 flex min-w-0 grow flex-col overflow-hidden bg-chrome">
                       <AppHeader pageTitle="" onOpenSidebar={() => setSidebarOpen(true)} />
 
-                      <main className="flex min-h-0 grow flex-col overflow-y-auto rounded-tl-3xl bg-page p-6 xl:p-8">
+                      <main className="flex min-h-0 grow flex-col overflow-y-auto rounded-tl-3xl bg-page p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6 xl:p-8">
                         <div className="mx-auto flex w-full min-h-0 flex-1 flex-col">{children}</div>
                       </main>
                     </div>
@@ -175,6 +203,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
               ) : null}
             </div>
             <ToastViewport />
+            {!isAuthPage ? <InstallAppPrompt /> : null}
             {import.meta.env.DEV ? <TanStackDevtoolsHost /> : null}
             </PlaidLinkProvider>
             </MantineAppProvider>

@@ -139,6 +139,46 @@ bun run db:studio        # open Drizzle Studio UI
 
 ---
 
+## 📱 Install it as an app (PWA)
+
+Monai is a Progressive Web App: it installs to the iPad/iPhone Home Screen or
+the desktop dock and then opens full screen with no browser chrome.
+
+| Platform | How |
+|---|---|
+| iPad / iPhone (Safari) | Share -> **Add to Home Screen** |
+| Chrome / Edge (desktop, Android) | Install icon in the address bar, or the in-app prompt |
+| macOS Safari | File -> **Add to Dock** |
+
+The app shows a one-time install hint (bottom left) that picks the right
+instructions for the platform, and stays quiet once dismissed.
+
+What makes it installable:
+
+- `public/manifest.json` - name, icons (192/512 + maskable), `standalone`
+  display, and three `shortcuts` (long-press the icon for Transactions,
+  Categories, Accounts)
+- `public/sw.js` - a deliberately tiny service worker. Navigations stay
+  network-only and fall back to `public/offline.html`; only content-hashed
+  `/assets/*` and the icons are cached. Rendered pages are **never** cached,
+  so one account's numbers cannot survive on a shared device.
+- `public/icons/*` and `public/splash/*` - generated, not hand-exported:
+
+```bash
+bun run icons     # scripts/make-icons.ts -> icons + 16 iOS launch images
+```
+
+- `src/routes/__root.tsx` - `apple-mobile-web-app-*` meta, 180px
+  `apple-touch-icon`, the `apple-touch-startup-image` links, `viewport-fit=cover`
+  and safe-area padding so the installed app hugs the screen edges.
+- `src/lib/pwa.ts` + `src/ui/shared/InstallAppPrompt.tsx` - registration and the
+  install UI (real prompt where supported, Share instructions on iOS).
+
+The service worker is registered in production builds only, so `bun run dev`
+never serves you a cached shell.
+
+---
+
 ## 🗂️ Project Structure
 
 ```
