@@ -16,11 +16,17 @@ import { getErrorMessage } from "./transactions.utils";
 export function useTransactionReviewActions({
   actionIds,
   aiTransactionCount: _aiTransactionCount,
+  onCategoryOptimistic,
+  onCategorySettled,
   setRowSelection,
   setSelectAllPages,
 }: {
   actionIds: number[];
   aiTransactionCount: number;
+  /** Applies the pending category change so the rows flip immediately. */
+  onCategoryOptimistic?: (ids: number[], categoryId: number | null) => void;
+  /** Drops the pending change: server truth after a refetch, or a rollback. */
+  onCategorySettled?: (ids: number[]) => void;
   setRowSelection: Dispatch<SetStateAction<Record<string, boolean>>>;
   setSelectAllPages: Dispatch<SetStateAction<boolean>>;
 }) {
@@ -122,9 +128,24 @@ export function useTransactionReviewActions({
 
   const handleSetCategory = async (ids: number[], categoryId: number | null) => {
     if (!ids.length) return;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (updateTransactionsCategory as any)({ data: { ids, categoryId } });
-    await router.invalidate();
+
+    // Optimistic: the whole point is that the selection toolbar feels instant.
+    onCategoryOptimistic?.(ids, categoryId);
+
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (updateTransactionsCategory as any)({ data: { ids, categoryId } });
+      await router.invalidate();
+    } catch (error) {
+      // Dropping the overlay is the rollback; say why it happened.
+      showToast({
+        title: "Couldn't update categories",
+        description: getErrorMessage(error),
+        tone: "danger",
+      });
+    } finally {
+      onCategorySettled?.(ids);
+    }
   };
 
   const handleSetTransactionType = async (

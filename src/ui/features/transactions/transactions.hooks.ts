@@ -5,7 +5,8 @@ import { createCategory } from "../../../server/categories.fns";
 import { AI_CATEGORIZE_MAX_TRANSACTIONS } from "../../../server/plaid.sync.fns";
 import { setTransactionType, updateTransactionCategory } from "../../../server/transactions.fns";
 import type { AmountRangeFilter, CategoryGroup, DateRangeFilter, Tx } from "./transactions.types";
-import { parseCategoryFilter } from "./transactions.utils";
+import { getErrorMessage, parseCategoryFilter } from "./transactions.utils";
+import { showToast } from "../../shared/toast";
 
 export const OPTIONAL_TRANSACTION_COLUMNS = [
   { id: "note", label: "Note" },
@@ -199,6 +200,80 @@ export function useDebouncedValue<T>(value: T, delayMs: number) {
   return debouncedValue;
 }
 
+export type CategoryOverride = Pick<
+  Tx,
+  "category" | "categoryId" | "transactionType" | "rule"
+>;
+
+/**
+ * Optimistic category edits.
+ *
+ * Assigning a category is the hottest interaction in the app, and the round
+ * trip (server fn -> route invalidate -> refetch) is long enough to feel
+ * broken: the badge sits there unchanged for a beat. So rows render from a
+ * local overlay while the request is in flight, and the overlay is dropped once
+ * the loader returns the server's own answer. On failure the overlay is dropped
+ * too, which is the rollback, plus a toast.
+ *
+ * The override mirrors exactly what `updateTransactionCategory` writes: a
+ * category set always makes the row "regular" and clears any matched rule.
+ */
+export function useOptimisticCategoryOverrides({
+  categories,
+  transactions,
+}: {
+  categories: CategoryGroup[];
+  transactions: Tx[];
+}) {
+  const [overrides, setOverrides] = useState<Record<number, CategoryOverride>>({});
+
+  const resolveCategory = useCallback(
+    (categoryId: number | null): Tx["category"] => {
+      if (categoryId == null) return null;
+      for (const group of categories) {
+        const child = group.children.find((category) => category.id === categoryId);
+        if (child) return { id: child.id, name: child.name, icon: child.icon };
+      }
+      return null;
+    },
+    [categories],
+  );
+
+  const apply = useCallback(
+    (ids: number[], categoryId: number | null) => {
+      if (!ids.length) return;
+      const override: CategoryOverride = {
+        categoryId,
+        category: resolveCategory(categoryId),
+        transactionType: "regular",
+        rule: null,
+      };
+      setOverrides((current) => {
+        const next = { ...current };
+        for (const id of ids) next[id] = override;
+        return next;
+      });
+    },
+    [resolveCategory],
+  );
+
+  const clear = useCallback((ids: number[]) => {
+    setOverrides((current) => {
+      if (!ids.some((id) => id in current)) return current;
+      const next = { ...current };
+      for (const id of ids) delete next[id];
+      return next;
+    });
+  }, []);
+
+  const rows = useMemo(
+    () => transactions.map((tx) => (overrides[tx.id] ? { ...tx, ...overrides[tx.id] } : tx)),
+    [overrides, transactions],
+  );
+
+  return { apply, clear, rows };
+}
+
 export function useTransactionActionSelection({
   rowSelection,
   selectAllPages,
@@ -265,9 +340,15 @@ export function useTransactionActionSelection({
 export function useTransactionCategoryActions({
   categories,
   onClosePicker,
+  onCategoryOptimistic,
+  onCategorySettled,
 }: {
   categories: CategoryGroup[];
   onClosePicker: () => void;
+  /** Applies the pending change so the badge flips immediately. */
+  onCategoryOptimistic?: (ids: number[], categoryId: number | null) => void;
+  /** Drops the pending change: server truth after a refetch, or a rollback. */
+  onCategorySettled?: (ids: number[]) => void;
 }) {
   const router = useRouter();
   const [isCreateCategoryOpen, setIsCreateCategoryOpen] = useState(false);
@@ -290,12 +371,25 @@ export function useTransactionCategoryActions({
   };
 
   const handleCategoryChange = async (txId: number, categoryId: number | null) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (updateTransactionCategory as any)({
-      data: { id: txId, categoryId },
-    });
+    // Close the picker and show the new badge now; the write can land after.
     onClosePicker();
-    router.invalidate();
+    onCategoryOptimistic?.([txId], categoryId);
+
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (updateTransactionCategory as any)({
+        data: { id: txId, categoryId },
+      });
+      await router.invalidate();
+    } catch (error) {
+      showToast({
+        title: "Couldn't update category",
+        description: getErrorMessage(error),
+        tone: "danger",
+      });
+    } finally {
+      onCategorySettled?.([txId]);
+    }
   };
 
   const handleTransactionTypeChange = async (

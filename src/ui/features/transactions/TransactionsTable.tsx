@@ -14,6 +14,7 @@ import { SplitTransactionModal } from "./SplitTransactionModal";
 import { TransactionsMantineGrid } from "./TransactionsMantineGrid";
 import { TransactionSelectionToolbar } from "./TransactionSelectionToolbar";
 import {
+  useOptimisticCategoryOverrides,
   useTransactionActionSelection,
   useTransactionCategoryActions,
   useTransactionTableColumnPrefs,
@@ -25,8 +26,10 @@ import type {
 } from "./transactions.types";
 import {
   applyLocalColumnFilters,
+  getErrorMessage,
   LOCAL_COLUMN_FILTER_IDS,
 } from "./transactions.utils";
+import { showToast } from "../../shared/toast";
 import { useSelectedToolbarTransactions } from "./transactions.selection.hooks";
 import { useTransactionTableState } from "./transactions.table-state.hooks";
 import {
@@ -251,13 +254,20 @@ export function ReviewTable({
     });
   }, [serverColumnFilters]);
 
+  // Category edits render from an overlay until the loader catches up, so the
+  // badge flips on click instead of after the round trip.
+  const optimisticCategories = useOptimisticCategoryOverrides({ categories, transactions });
+  const visibleTransactions = optimisticCategories.rows;
+
   const tableData = useMemo(() => {
-    if (!isServerMode) return transactions;
-    return applyLocalColumnFilters(transactions, columnFilters);
-  }, [columnFilters, isServerMode, transactions]);
+    if (!isServerMode) return visibleTransactions;
+    return applyLocalColumnFilters(visibleTransactions, columnFilters);
+  }, [columnFilters, isServerMode, visibleTransactions]);
 
   const categoryActions = useTransactionCategoryActions({
     categories,
+    onCategoryOptimistic: optimisticCategories.apply,
+    onCategorySettled: optimisticCategories.clear,
     onClosePicker: () => {
       setPickerTxId(null);
       setCatSearch("");
@@ -514,6 +524,8 @@ export function ReviewTable({
   } = useTransactionReviewActions({
     actionIds,
     aiTransactionCount,
+    onCategoryOptimistic: optimisticCategories.apply,
+    onCategorySettled: optimisticCategories.clear,
     setRowSelection,
     setSelectAllPages,
   });
@@ -529,19 +541,33 @@ export function ReviewTable({
   };
 
   const categorySelectedTransactions = useMemo(
-    () => transactions.filter((tx) => rowSelection[String(tx.id)]),
-    [rowSelection, transactions],
+    () => visibleTransactions.filter((tx) => rowSelection[String(tx.id)]),
+    [rowSelection, visibleTransactions],
   );
   const categoryAllSelectedAreInternal =
     categorySelectedTransactions.length > 0 &&
     categorySelectedTransactions.every((tx) => tx.transactionType === "transfer");
 
-  const runCategoryMutation = async (fn: () => Promise<void>) => {
+  const runCategoryMutation = async (
+    ids: number[],
+    fn: () => Promise<void>,
+    optimisticCategoryId?: number | null,
+  ) => {
+    if (optimisticCategoryId !== undefined) {
+      optimisticCategories.apply(ids, optimisticCategoryId);
+    }
     setCategorySaving(true);
     try {
       await fn();
       onCategoryRefresh?.();
+    } catch (error) {
+      showToast({
+        title: "Couldn't update transactions",
+        description: getErrorMessage(error),
+        tone: "danger",
+      });
     } finally {
+      optimisticCategories.clear(ids);
       setCategorySaving(false);
     }
   };
@@ -563,19 +589,23 @@ export function ReviewTable({
             setRowSelection(Object.fromEntries(transactions.map((tx) => [String(tx.id), true])))
           }
           onSetCategory={(ids, categoryId) =>
-            runCategoryMutation(async () => {
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              await (updateTransactionsCategory as any)({ data: { ids, categoryId } });
-            })
+            runCategoryMutation(
+              ids,
+              async () => {
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                await (updateTransactionsCategory as any)({ data: { ids, categoryId } });
+              },
+              categoryId,
+            )
           }
           onSetInternalTransfer={(ids, isInternalTransfer) =>
-            runCategoryMutation(async () => {
+            runCategoryMutation(ids, async () => {
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               await (setTransactionsInternalTransfer as any)({ data: { ids, isInternalTransfer } });
             })
           }
           onSetTransactionType={(ids, transactionType) =>
-            runCategoryMutation(async () => {
+            runCategoryMutation(ids, async () => {
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               await (setTransactionsType as any)({ data: { ids, transactionType } });
             })
