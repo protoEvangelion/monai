@@ -20,7 +20,7 @@ import { ToastViewport } from "../ui/shared/toast";
 import { getAccounts } from "../server/accounts.fns";
 import { autoSync, syncLatestTransactionsOnLogin } from "../server/plaid.sync.fns";
 import { SPLASH_SCREENS } from "../lib/splash-screens.generated";
-import { registerServiceWorker } from "../lib/pwa";
+import { registerServiceWorker, applyPlatformChrome } from "../lib/pwa";
 import { InstallAppPrompt } from "../ui/shared/InstallAppPrompt";
 
 import appCss from "../styles.css?url";
@@ -100,6 +100,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setMounted(true);
+    applyPlatformChrome();
     registerServiceWorker();
   }, []);
 
@@ -153,7 +154,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             <MantineAppProvider>
             <PlaidLinkProvider>
             <LoginSyncEffect isAuthPage={isAuthPage} />
-            <div className="relative flex h-dvh overflow-hidden bg-page pt-[env(safe-area-inset-top)] text-foreground">
+            <div className="app-shell relative flex h-dvh overflow-hidden bg-page text-foreground">
               {mounted ? (
                 isAuthPage ? (
                   <div className="z-10 flex grow items-center justify-center p-4">
@@ -190,7 +191,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
                           className="absolute inset-0 bg-black/45"
                           onClick={() => setSidebarOpen(false)}
                         />
-                        <aside className="relative flex h-full w-72 max-w-[85vw] flex-col bg-chrome text-sidebar-foreground shadow-2xl">
+                        <aside className="app-drawer relative flex h-full w-72 max-w-[85vw] flex-col bg-chrome text-sidebar-foreground shadow-2xl">
                           <AppSidebar
                             sidebarAccounts={sidebarAccounts}
                             onClose={() => setSidebarOpen(false)}

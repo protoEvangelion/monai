@@ -82,6 +82,41 @@ export function dismissInstallHint() {
 }
 
 /**
+ * Marks the document so CSS can adapt to the installed-app environment.
+ *
+ * iPadOS sometimes draws its status/title bar over the page while reporting a
+ * zero safe-area inset. The one reliable signal for that is geometry: when the
+ * web view covers the whole screen, the bar is being painted over us and the
+ * shell has to reserve the space itself.
+ */
+export function applyPlatformChrome() {
+  if (typeof window === "undefined") return;
+
+  const root = document.documentElement;
+  const iosStandalone = (navigator as Navigator & { standalone?: boolean }).standalone === true;
+
+  if (!iosStandalone) {
+    delete root.dataset.iosStandalone;
+    delete root.dataset.iosFullBleed;
+    return;
+  }
+
+  root.dataset.iosStandalone = "1";
+
+  const measure = () => {
+    // innerHeight === screen height means nothing was reserved above the page.
+    const coversScreen = window.innerHeight >= window.screen.height - 1;
+    if (coversScreen) root.dataset.iosFullBleed = "1";
+    else delete root.dataset.iosFullBleed;
+  };
+
+  measure();
+  // Rotating an iPad changes which bar is drawn, so re-check.
+  window.addEventListener("resize", measure);
+  window.addEventListener("orientationchange", measure);
+}
+
+/**
  * Registers the worker from `public/sw.js`.
  *
  * Production only: while developing, a cached shell fights the dev server and

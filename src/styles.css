@@ -175,3 +175,32 @@ body {
   border: 2px solid color-mix(in oklch, var(--background) 92%, white);
   box-shadow: 0 0 0 2px color-mix(in oklch, var(--color-accent) 28%, transparent);
 }
+
+/*
+ * Safe areas for the installed app.
+ *
+ * `viewport-fit=cover` lets the app paint edge to edge, and the browser then
+ * reports how much system chrome it is covering via env(safe-area-inset-*).
+ * That is the whole trick: no guessed margins, the platform tells you.
+ *
+ * Two caveats handled here:
+ *   1. Fixed layers (the sidebar drawer) escape the padded parent, so the
+ *      inset has to be applied to them directly.
+ *   2. iPadOS can paint its status/title bar over the page while reporting a
+ *      zero inset. `data-ios-full-bleed` is set by src/lib/pwa.ts when the web
+ *      view covers the entire screen, which is exactly that case; then we keep
+ *      a floor tall enough for the bar so the header stays tappable.
+ */
+.app-shell {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.app-drawer {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+html[data-ios-full-bleed="1"] .app-shell,
+html[data-ios-full-bleed="1"] .app-drawer {
+  padding-top: max(env(safe-area-inset-top, 0px), 56px);
+}
