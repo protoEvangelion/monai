@@ -86,7 +86,13 @@ async function handle(request: Request) {
     }
 
     if (method === "GET" && path === "/summary") {
-      return json(await monthSummary(identity.userId, url.searchParams.get("month") ?? undefined));
+      return json(
+        await monthSummary(
+          identity.userId,
+          url.searchParams.get("month") ?? undefined,
+          url.searchParams.get("tz") ?? undefined,
+        ),
+      );
     }
 
     if (method === "GET" && path === "/accounts") {

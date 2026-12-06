@@ -107,6 +107,7 @@ function CodeBlock({ title, value }: { title: string; value: string }) {
 
 export function ShortcutsScreen({ tokens, activeTokens, lastUsedAt, onCreate, onRevoke }: Props) {
   const [origin, setOrigin] = useState("https://your-monai-host");
+  const [timeZone, setTimeZone] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [fresh, setFresh] = useState<NewToken | null>(null);
@@ -114,10 +115,14 @@ export function ShortcutsScreen({ tokens, activeTokens, lastUsedAt, onCreate, on
 
   useEffect(() => {
     setOrigin(window.location.origin);
+    setTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone ?? null);
   }, []);
 
   const base = origin.replace(/\/+$/, "");
   const api = `${base}/api/shortcuts`;
+  const summaryUrl = timeZone
+    ? `${api}/summary?tz=${encodeURIComponent(timeZone)}`
+    : `${api}/summary`;
 
   const logPayload = useMemo(
     () =>
@@ -343,7 +348,9 @@ export function ShortcutsScreen({ tokens, activeTokens, lastUsedAt, onCreate, on
             <h3 className="text-sm font-semibold text-foreground">2. Check the month</h3>
             <ol className="list-decimal space-y-1 pl-4 text-xs text-default-500">
               <li>Add <b>Get Contents of URL</b>.</li>
-              <li>URL <code>{api}/summary</code></li>
+              <li>
+                URL <code className="break-all text-default-600">{summaryUrl}</code>
+              </li>
               <li>Header <code>Authorization</code> = <code>Bearer &lt;token&gt;</code></li>
               <li>Add <b>Get Dictionary Value</b> for <code>spent</code>, <code>remaining</code>, <code>unreviewed</code>.</li>
               <li>Show in a notification or Siri response.</li>
