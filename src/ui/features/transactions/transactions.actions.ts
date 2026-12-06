@@ -11,22 +11,20 @@ import {
   updateTransactionsDate,
 } from "../../../server/transactions.fns";
 import { showToast } from "../../shared/toast";
+import type { OptimisticTransactions } from "./transactions.hooks";
 import { getErrorMessage } from "./transactions.utils";
 
 export function useTransactionReviewActions({
   actionIds,
   aiTransactionCount: _aiTransactionCount,
-  onCategoryOptimistic,
-  onCategorySettled,
+  optimistic,
   setRowSelection,
   setSelectAllPages,
 }: {
   actionIds: number[];
   aiTransactionCount: number;
-  /** Applies the pending category change so the rows flip immediately. */
-  onCategoryOptimistic?: (ids: number[], categoryId: number | null) => void;
-  /** Drops the pending change: server truth after a refetch, or a rollback. */
-  onCategorySettled?: (ids: number[]) => void;
+  /** Row overlay: applied before the write, cleared once it settles. */
+  optimistic?: OptimisticTransactions;
   setRowSelection: Dispatch<SetStateAction<Record<string, boolean>>>;
   setSelectAllPages: Dispatch<SetStateAction<boolean>>;
 }) {
@@ -42,10 +40,23 @@ export function useTransactionReviewActions({
 
   const handleSetReviewed = async (ids: number[], isReviewed: boolean) => {
     if (!ids.length) return;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (setTransactionsReviewed as any)({ data: { ids, isReviewed } });
-    resetSelection();
-    await router.invalidate();
+
+    optimistic?.apply(ids, { isReviewed });
+
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (setTransactionsReviewed as any)({ data: { ids, isReviewed } });
+      resetSelection();
+      await router.invalidate();
+    } catch (error) {
+      showToast({
+        title: "Couldn't update review state",
+        description: getErrorMessage(error),
+        tone: "danger",
+      });
+    } finally {
+      optimistic?.clear(ids);
+    }
   };
 
   /** One-shot server categorizer (AI Gateway, or the local CLI if configured). */
@@ -130,7 +141,7 @@ export function useTransactionReviewActions({
     if (!ids.length) return;
 
     // Optimistic: the whole point is that the selection toolbar feels instant.
-    onCategoryOptimistic?.(ids, categoryId);
+    optimistic?.applyCategory(ids, categoryId);
 
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -144,7 +155,7 @@ export function useTransactionReviewActions({
         tone: "danger",
       });
     } finally {
-      onCategorySettled?.(ids);
+      optimistic?.clear(ids);
     }
   };
 
@@ -153,17 +164,50 @@ export function useTransactionReviewActions({
     transactionType: "regular" | "income" | "transfer",
   ) => {
     if (!ids.length) return;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (setTransactionsType as any)({ data: { ids, transactionType } });
-    await router.invalidate();
+
+    // Mirrors setTransactionsType: non-regular rows keep no category or rule.
+    optimistic?.apply(ids, {
+      transactionType,
+      rule: null,
+      ...(transactionType === "regular" ? {} : { categoryId: null, category: null }),
+    });
+
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (setTransactionsType as any)({ data: { ids, transactionType } });
+      await router.invalidate();
+    } catch (error) {
+      showToast({
+        title: "Couldn't update transaction type",
+        description: getErrorMessage(error),
+        tone: "danger",
+      });
+    } finally {
+      optimistic?.clear(ids);
+    }
   };
 
   const handleSetDate = async (ids: number[], date: string) => {
     if (!ids.length || !date) return;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (updateTransactionsDate as any)({ data: { ids, date } });
-    resetSelection();
-    await router.invalidate();
+
+    // Same parse as the server's dateBoundary(): local midnight for that day.
+    const parsed = new Date(`${date}T00:00:00.000`);
+    optimistic?.apply(ids, Number.isNaN(parsed.getTime()) ? {} : { date: parsed });
+
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (updateTransactionsDate as any)({ data: { ids, date } });
+      resetSelection();
+      await router.invalidate();
+    } catch (error) {
+      showToast({
+        title: "Couldn't update the date",
+        description: getErrorMessage(error),
+        tone: "danger",
+      });
+    } finally {
+      optimistic?.clear(ids);
+    }
   };
 
   const handleSplitTransaction = (

@@ -14,7 +14,7 @@ import { SplitTransactionModal } from "./SplitTransactionModal";
 import { TransactionsMantineGrid } from "./TransactionsMantineGrid";
 import { TransactionSelectionToolbar } from "./TransactionSelectionToolbar";
 import {
-  useOptimisticCategoryOverrides,
+  useOptimisticTransactions,
   useTransactionActionSelection,
   useTransactionCategoryActions,
   useTransactionTableColumnPrefs,
@@ -254,10 +254,10 @@ export function ReviewTable({
     });
   }, [serverColumnFilters]);
 
-  // Category edits render from an overlay until the loader catches up, so the
-  // badge flips on click instead of after the round trip.
-  const optimisticCategories = useOptimisticCategoryOverrides({ categories, transactions });
-  const visibleTransactions = optimisticCategories.rows;
+  // Edits render from an overlay until the loader catches up, so the row flips
+  // on click instead of after the round trip.
+  const optimisticTransactions = useOptimisticTransactions({ categories, transactions });
+  const visibleTransactions = optimisticTransactions.rows;
 
   const tableData = useMemo(() => {
     if (!isServerMode) return visibleTransactions;
@@ -266,8 +266,7 @@ export function ReviewTable({
 
   const categoryActions = useTransactionCategoryActions({
     categories,
-    onCategoryOptimistic: optimisticCategories.apply,
-    onCategorySettled: optimisticCategories.clear,
+    optimistic: optimisticTransactions,
     onClosePicker: () => {
       setPickerTxId(null);
       setCatSearch("");
@@ -524,8 +523,7 @@ export function ReviewTable({
   } = useTransactionReviewActions({
     actionIds,
     aiTransactionCount,
-    onCategoryOptimistic: optimisticCategories.apply,
-    onCategorySettled: optimisticCategories.clear,
+    optimistic: optimisticTransactions,
     setRowSelection,
     setSelectAllPages,
   });
@@ -551,11 +549,9 @@ export function ReviewTable({
   const runCategoryMutation = async (
     ids: number[],
     fn: () => Promise<void>,
-    optimisticCategoryId?: number | null,
+    applyOptimistic?: () => void,
   ) => {
-    if (optimisticCategoryId !== undefined) {
-      optimisticCategories.apply(ids, optimisticCategoryId);
-    }
+    applyOptimistic?.();
     setCategorySaving(true);
     try {
       await fn();
@@ -567,7 +563,7 @@ export function ReviewTable({
         tone: "danger",
       });
     } finally {
-      optimisticCategories.clear(ids);
+      optimisticTransactions.clear(ids);
       setCategorySaving(false);
     }
   };
@@ -595,20 +591,41 @@ export function ReviewTable({
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 await (updateTransactionsCategory as any)({ data: { ids, categoryId } });
               },
-              categoryId,
+              () => optimisticTransactions.applyCategory(ids, categoryId),
             )
           }
           onSetInternalTransfer={(ids, isInternalTransfer) =>
-            runCategoryMutation(ids, async () => {
+            runCategoryMutation(
+              ids,
+              async () => {
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              await (setTransactionsInternalTransfer as any)({ data: { ids, isInternalTransfer } });
-            })
+                await (setTransactionsInternalTransfer as any)({ data: { ids, isInternalTransfer } });
+              },
+              () =>
+                optimisticTransactions.apply(ids, {
+                  transactionType: isInternalTransfer ? "transfer" : "regular",
+                  rule: null,
+                  ...(isInternalTransfer ? { categoryId: null, category: null } : {}),
+                }),
+            )
           }
           onSetTransactionType={(ids, transactionType) =>
-            runCategoryMutation(ids, async () => {
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              await (setTransactionsType as any)({ data: { ids, transactionType } });
-            })
+            runCategoryMutation(
+              ids,
+              async () => {
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                await (setTransactionsType as any)({ data: { ids, transactionType } });
+              },
+              // The bulk bar only offers income/transfer, both of which drop
+              // the category server-side.
+              () =>
+                optimisticTransactions.apply(ids, {
+                  transactionType,
+                  rule: null,
+                  categoryId: null,
+                  category: null,
+                }),
+            )
           }
         />
       ) : (

@@ -200,7 +200,12 @@ body {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-html[data-ios-full-bleed="1"] .app-shell,
-html[data-ios-full-bleed="1"] .app-drawer {
+/*
+ * Any iOS/iPadOS home-screen app gets the floor, not just the full-bleed ones:
+ * iPadOS 26 reports a small inset (~27px) while its title bar eats taps up to
+ * roughly 50pt, so trusting env() alone leaves the header unreachable.
+ */
+html[data-ios-standalone="1"] .app-shell,
+html[data-ios-standalone="1"] .app-drawer {
   padding-top: max(env(safe-area-inset-top, 0px), 64px);
 }

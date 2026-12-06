@@ -111,7 +111,9 @@ export function applyPlatformChrome() {
     // safe-area inset in that state, and its title bar is ~50pt tall.
     const fullBleed = window.innerHeight >= window.screen.height - 1;
 
-    if (standalone || (isIosLike && fullBleed)) root.dataset.iosStandalone = "1";
+    // Only iOS/iPadOS gets the fixed floor: a macOS docked app or an Android
+    // install reports its own insets correctly.
+    if (isIosLike && (standalone || fullBleed)) root.dataset.iosStandalone = "1";
     else delete root.dataset.iosStandalone;
 
     if (isIosLike && fullBleed) root.dataset.iosFullBleed = "1";

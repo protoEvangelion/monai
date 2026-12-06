@@ -200,61 +200,65 @@ export function useDebouncedValue<T>(value: T, delayMs: number) {
   return debouncedValue;
 }
 
-export type CategoryOverride = Pick<
-  Tx,
-  "category" | "categoryId" | "transactionType" | "rule"
+/** What a mutation is about to change, mirrored in the UI while it lands. */
+export type TransactionPatch = Partial<
+  Pick<Tx, "category" | "categoryId" | "transactionType" | "isReviewed" | "date" | "rule" | "note">
 >;
 
+export type OptimisticTransactions = {
+  apply: (ids: number[], patch: TransactionPatch) => void;
+  applyCategory: (ids: number[], categoryId: number | null) => void;
+  clear: (ids: number[]) => void;
+  rows: Tx[];
+};
+
 /**
- * Optimistic category edits.
+ * Optimistic row state.
  *
- * Assigning a category is the hottest interaction in the app, and the round
- * trip (server fn -> route invalidate -> refetch) is long enough to feel
- * broken: the badge sits there unchanged for a beat. So rows render from a
- * local overlay while the request is in flight, and the overlay is dropped once
- * the loader returns the server's own answer. On failure the overlay is dropped
- * too, which is the rollback, plus a toast.
+ * Every write in the table (category, review state, type, date) used to wait
+ * for the server fn plus a route refetch before the row changed, which reads as
+ * a dropped click. Instead, the handler applies the patch it expects the server
+ * to produce, and the loader's answer replaces it afterwards.
  *
- * The override mirrors exactly what `updateTransactionCategory` writes: a
- * category set always makes the row "regular" and clears any matched rule.
+ * The contract: `apply` before the request, `clear` in a `finally`. Clearing on
+ * failure is the rollback - there is nothing else to undo, because the overlay
+ * is only ever a render-time view of the rows.
  */
-export function useOptimisticCategoryOverrides({
+export function useOptimisticTransactions({
   categories,
   transactions,
 }: {
   categories: CategoryGroup[];
   transactions: Tx[];
-}) {
-  const [overrides, setOverrides] = useState<Record<number, CategoryOverride>>({});
+}): OptimisticTransactions {
+  const [overrides, setOverrides] = useState<Record<number, TransactionPatch>>({});
 
-  const resolveCategory = useCallback(
-    (categoryId: number | null): Tx["category"] => {
-      if (categoryId == null) return null;
-      for (const group of categories) {
-        const child = group.children.find((category) => category.id === categoryId);
-        if (child) return { id: child.id, name: child.name, icon: child.icon };
-      }
-      return null;
-    },
-    [categories],
-  );
+  const apply = useCallback((ids: number[], patch: TransactionPatch) => {
+    if (!ids.length) return;
+    setOverrides((current) => {
+      const next = { ...current };
+      for (const id of ids) next[id] = { ...current[id], ...patch };
+      return next;
+    });
+  }, []);
 
-  const apply = useCallback(
+  const applyCategory = useCallback(
     (ids: number[], categoryId: number | null) => {
-      if (!ids.length) return;
-      const override: CategoryOverride = {
-        categoryId,
-        category: resolveCategory(categoryId),
-        transactionType: "regular",
-        rule: null,
-      };
-      setOverrides((current) => {
-        const next = { ...current };
-        for (const id of ids) next[id] = override;
-        return next;
-      });
+      let category: Tx["category"] = null;
+      if (categoryId != null) {
+        for (const group of categories) {
+          const child = group.children.find((entry) => entry.id === categoryId);
+          if (child) {
+            category = { id: child.id, name: child.name, icon: child.icon };
+            break;
+          }
+        }
+      }
+      // Mirrors updateTransactionCategory: setting a category makes the row
+      // "regular" and clears any matched rule.
+      apply(ids, { categoryId, category, transactionType: "regular", rule: null });
     },
-    [resolveCategory],
+    [apply, categories],
   );
 
   const clear = useCallback((ids: number[]) => {
@@ -271,7 +275,7 @@ export function useOptimisticCategoryOverrides({
     [overrides, transactions],
   );
 
-  return { apply, clear, rows };
+  return { apply, applyCategory, clear, rows };
 }
 
 export function useTransactionActionSelection({
@@ -340,15 +344,11 @@ export function useTransactionActionSelection({
 export function useTransactionCategoryActions({
   categories,
   onClosePicker,
-  onCategoryOptimistic,
-  onCategorySettled,
+  optimistic,
 }: {
   categories: CategoryGroup[];
   onClosePicker: () => void;
-  /** Applies the pending change so the badge flips immediately. */
-  onCategoryOptimistic?: (ids: number[], categoryId: number | null) => void;
-  /** Drops the pending change: server truth after a refetch, or a rollback. */
-  onCategorySettled?: (ids: number[]) => void;
+  optimistic?: OptimisticTransactions;
 }) {
   const router = useRouter();
   const [isCreateCategoryOpen, setIsCreateCategoryOpen] = useState(false);
@@ -373,7 +373,7 @@ export function useTransactionCategoryActions({
   const handleCategoryChange = async (txId: number, categoryId: number | null) => {
     // Close the picker and show the new badge now; the write can land after.
     onClosePicker();
-    onCategoryOptimistic?.([txId], categoryId);
+    optimistic?.applyCategory([txId], categoryId);
 
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -388,7 +388,7 @@ export function useTransactionCategoryActions({
         tone: "danger",
       });
     } finally {
-      onCategorySettled?.([txId]);
+      optimistic?.clear([txId]);
     }
   };
 
@@ -396,12 +396,25 @@ export function useTransactionCategoryActions({
     txId: number,
     transactionType: "income" | "transfer",
   ) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (setTransactionType as any)({
-      data: { id: txId, transactionType },
-    });
     onClosePicker();
-    router.invalidate();
+    // Mirrors setTransactionType: a non-regular row keeps no category or rule.
+    optimistic?.apply([txId], { transactionType, rule: null, categoryId: null, category: null });
+
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (setTransactionType as any)({
+        data: { id: txId, transactionType },
+      });
+      await router.invalidate();
+    } catch (error) {
+      showToast({
+        title: "Couldn't update transaction type",
+        description: getErrorMessage(error),
+        tone: "danger",
+      });
+    } finally {
+      optimistic?.clear([txId]);
+    }
   };
 
   const openCreateCategoryModal = (tx: Tx) => {
