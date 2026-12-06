@@ -91,9 +91,23 @@ export async function listCategories(userId: string): Promise<ShortcutCategory[]
     });
 }
 
+function monthRange(month?: string) {
+  const now = new Date();
+  const match = /^(\d{4})-(\d{2})$/.exec(month?.trim() ?? "");
+  const year = match ? Number(match[1]) : now.getFullYear();
+  const monthIndex = match ? Number(match[2]) - 1 : now.getMonth();
+
+  const start = new Date(year, monthIndex, 1);
+  const end = new Date(year, monthIndex + 1, 1);
+  return {
+    key: `${year}-${String(monthIndex + 1).padStart(2, "0")}`,
+    start,
+    end,
+  };
+}
+
 export type MonthSummary = {
   month: string;
-  timeZone: string | null;
   spent: number;
   income: number;
   net: number;
@@ -104,19 +118,14 @@ export type MonthSummary = {
   topCategories: Array<{ category: string; group: string | null; spent: number }>;
 };
 
-export async function monthSummary(
-  userId: string,
-  month?: string,
-  timeZone?: string,
-): Promise<MonthSummary> {
+export async function monthSummary(userId: string, month?: string): Promise<MonthSummary> {
   const { db } = await import("../db");
-  const { key, start, end, timeZone: resolvedZone } = monthRange(month, timeZone);
+  const { key, start, end } = monthRange(month);
 
   const accountIds = (await listAccounts(userId)).map((account) => account.id);
   if (accountIds.length === 0) {
     return {
       month: key,
-      timeZone: resolvedZone,
       spent: 0,
       income: 0,
       net: 0,
@@ -200,7 +209,6 @@ export async function monthSummary(
 
   return {
     month: key,
-    timeZone: resolvedZone,
     spent: round2(spent),
     income: round2(income),
     net: round2(income - spent),
@@ -273,83 +281,6 @@ export type AddTransactionInput = {
 
 function round2(value: number) {
   return Math.round(value * 100) / 100;
-}
-
-/**
- * Month boundaries are the one place a server-side finance API gets quietly
- * wrong: Vercel runs in UTC, so "this month" would start 6 hours late for a
- * US user. `/summary` accepts `?tz=America/Chicago`; the /shortcuts page
- * fills that in from the browser automatically. Without it we fall back to
- * MONAI_TIMEZONE and then to the server's own zone.
- */
-function resolveTimeZone(requested?: string | null) {
-  const candidate = requested?.trim() || process.env.MONAI_TIMEZONE?.trim();
-  if (!candidate) return undefined;
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: candidate }).format(new Date());
-    return candidate;
-  } catch {
-    return undefined;
-  }
-}
-
-function zoneOffsetMs(date: Date, timeZone: string) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    hour12: false,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  }).formatToParts(date);
-  const value = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? "0");
-  const asUtc = Date.UTC(
-    value("year"),
-    value("month") - 1,
-    value("day"),
-    value("hour") % 24,
-    value("minute"),
-    value("second"),
-  );
-  return asUtc - date.getTime();
-}
-
-/** Midnight on the 1st of a month, expressed in the given IANA zone. */
-function zonedMonthStart(year: number, monthIndex: number, timeZone: string) {
-  const utcGuess = Date.UTC(year, monthIndex, 1);
-  return new Date(utcGuess - zoneOffsetMs(new Date(utcGuess), timeZone));
-}
-
-function monthRange(month?: string, timeZone?: string) {
-  const tz = resolveTimeZone(timeZone);
-  const now = new Date();
-  const match = /^(\d{4})-(\d{2})$/.exec(month?.trim() ?? "");
-
-  let year = now.getFullYear();
-  let monthIndex = now.getMonth();
-
-  if (match) {
-    year = Number(match[1]);
-    monthIndex = Number(match[2]) - 1;
-  } else if (tz) {
-    const parts = new Intl.DateTimeFormat("en-US", {
-      timeZone: tz,
-      year: "numeric",
-      month: "2-digit",
-    }).formatToParts(now);
-    const value = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? "0");
-    year = value("year");
-    monthIndex = value("month") - 1;
-  }
-
-  return {
-    key: `${year}-${String(monthIndex + 1).padStart(2, "0")}`,
-    timeZone: tz ?? null,
-    start: tz ? zonedMonthStart(year, monthIndex, tz) : new Date(year, monthIndex, 1),
-    end: tz ? zonedMonthStart(year, monthIndex + 1, tz) : new Date(year, monthIndex + 1, 1),
-  };
 }
 
 function parseAmount(value: AddTransactionInput["amount"]) {

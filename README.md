@@ -192,10 +192,6 @@ Auth is `Authorization: Bearer monai_sk_...` (also `X-Monai-Token` or
 `?token=`). Tokens are random 192-bit values stored only as a SHA-256 hash;
 the plaintext is shown once at creation. Revoke from `/shortcuts`.
 
-Month boundaries are computed in UTC by default (Vercel's zone). Pass
-`?tz=America/Chicago` on `/summary` - the `/shortcuts` page fills that in
-from the browser - or set `MONAI_TIMEZONE` once.
-
 ```bash
 curl -s -X POST https://your-monai-host/api/shortcuts/transactions \
   -H "Authorization: Bearer $MONAI_TOKEN" \
