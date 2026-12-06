@@ -3,7 +3,7 @@ import { SunIcon, MoonIcon, MenuIcon, RefreshCwIcon, SparklesIcon } from "lucide
 import { useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState, useTransition } from "react";
-import { useTheme } from "../hooks/useTheme";
+import { useResolvedTheme, useTheme } from "../hooks/useTheme";
 import { useTimeTravel } from "../hooks/useTimeTravel";
 import { manualSync } from "../../server/plaid.sync.fns";
 import { showToast } from "../shared/toast";
@@ -18,7 +18,9 @@ export function AppHeader({
   pageTitle: string;
   onOpenSidebar: () => void;
 }) {
-  const { theme, toggleTheme } = useTheme();
+  // The header button is an explicit override; Settings owns the "system" choice.
+  const theme = useResolvedTheme();
+  const setTheme = useTheme((state) => state.setTheme);
   const { viewDate, setViewDate } = useTimeTravel();
   const router = useRouter();
   const manualSyncFn = useServerFn(manualSync);
@@ -139,7 +141,7 @@ export function AppHeader({
           variant="ghost"
           isIconOnly
           size="sm"
-          onPress={toggleTheme}
+          onPress={() => setTheme(isDarkTheme ? "light" : "dark")}
           className="h-9 w-9 shrink-0 rounded-full"
           aria-label="Toggle theme"
         >

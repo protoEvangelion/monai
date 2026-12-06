@@ -8,8 +8,55 @@ import {
   SunIcon,
   UserIcon,
 } from "lucide-react";
+import { useTheme, useThemePreference } from "../../hooks/useTheme";
+import type { ThemePreference } from "../../hooks/useTheme";
 import { PillButton, SettingRow, StatusBadge, Toggle } from "./settings.controls";
 import type { SettingsTab } from "./settings.types";
+
+const THEME_OPTIONS: Array<{
+  id: ThemePreference;
+  label: string;
+  icon?: React.ReactNode;
+}> = [
+  { id: "light", label: "Light", icon: <SunIcon size={14} /> },
+  { id: "system", label: "Auto" },
+  { id: "dark", label: "Dark", icon: <MoonIcon size={14} /> },
+];
+
+/** Light / Auto / Dark. Auto follows the OS and flips live when it changes. */
+function ThemeChoice() {
+  const preference = useThemePreference();
+  const setTheme = useTheme((state) => state.setTheme);
+
+  return (
+    <div
+      role="group"
+      aria-label="Theme"
+      className="flex rounded-xl bg-content2 p-1 text-sm font-semibold"
+    >
+      {THEME_OPTIONS.map((option) => {
+        const active = preference === option.id;
+        return (
+          <button
+            key={option.id}
+            type="button"
+            aria-pressed={active}
+            onClick={() => setTheme(option.id)}
+            className={[
+              "flex min-h-8 cursor-pointer items-center gap-1 rounded-lg px-3 py-1.5 transition-colors",
+              active
+                ? "bg-background text-foreground shadow-sm"
+                : "text-default-500 hover:text-foreground",
+            ].join(" ")}
+          >
+            {option.icon}
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 function GeneralSettingsPanel() {
   return (
@@ -18,20 +65,8 @@ function GeneralSettingsPanel() {
         <h3 className="text-sm font-bold text-foreground">Appearance</h3>
         <SettingRow
           title="Theme"
-          description="Use the theme controls in the app header while this settings surface is being wired."
-          action={
-            <div className="flex rounded-xl bg-content2 p-1 text-sm font-semibold">
-              <button className="flex items-center gap-1 rounded-lg px-3 py-1.5 text-default-500">
-                <SunIcon size={14} /> Light
-              </button>
-              <button className="rounded-lg bg-background px-3 py-1.5 text-foreground shadow-sm">
-                Auto
-              </button>
-              <button className="flex items-center gap-1 rounded-lg px-3 py-1.5 text-default-500">
-                <MoonIcon size={14} /> Dark
-              </button>
-            </div>
-          }
+          description="Auto follows the system appearance and switches with it."
+          action={<ThemeChoice />}
         />
       </section>
       <section>

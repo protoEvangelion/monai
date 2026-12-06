@@ -1,7 +1,7 @@
 import { createTheme, MantineProvider } from "@mantine/core";
 import { DatesProvider } from "@mantine/dates";
 import type { ReactNode } from "react";
-import { useTheme } from "../../hooks/useTheme";
+import { useResolvedTheme } from "../../hooks/useTheme";
 
 const bezelMantineTheme = createTheme({
   fontFamily: "Outfit, ui-sans-serif, system-ui, sans-serif",
@@ -34,8 +34,9 @@ const bezelMantineTheme = createTheme({
 });
 
 export function MantineAppProvider({ children }: { children: ReactNode }) {
-  const { theme } = useTheme();
-  const colorScheme = theme === "dark" ? "dark" : "light";
+  // Mantine keeps its own colour-scheme attribute, so it needs the resolved
+  // theme too, not the raw "system" preference.
+  const colorScheme = useResolvedTheme();
 
   return (
     <MantineProvider

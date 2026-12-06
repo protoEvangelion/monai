@@ -28,13 +28,24 @@ test.describe('app shell smoke', () => {
     }
   })
 
-  test('header theme controls are interactive', async ({ page }) => {
+  test('theme follows the system and the header toggle overrides it', async ({ page }) => {
+    // Default preference is "system", so pin the OS scheme for a stable start.
+    await page.emulateMedia({ colorScheme: 'dark' })
     await page.goto('/')
 
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await page.getByRole('button', { name: 'Toggle theme' }).click()
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
     await page.getByRole('button', { name: 'Toggle theme' }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  })
+
+  test('auto theme follows an OS appearance change live', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.goto('/')
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+
+    await page.emulateMedia({ colorScheme: 'dark' })
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   })
 

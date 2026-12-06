@@ -10,7 +10,7 @@ import {
 } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { useEffect, useState } from "react";
-import { useTheme } from "../ui/hooks/useTheme";
+import { useDOMTheme, useResolvedTheme } from "../ui/hooks/useTheme";
 import { AppHeader } from "../ui/layout/AppHeader";
 import { AppSidebar, type SidebarAccount } from "../ui/layout/AppSidebar";
 import TanstackQueryProvider from "../ui/integrations/tanstack-query/root-provider";
@@ -21,6 +21,7 @@ import { getAccounts } from "../server/accounts.fns";
 import { autoSync, syncLatestTransactionsOnLogin } from "../server/plaid.sync.fns";
 import { SPLASH_SCREENS } from "../lib/splash-screens.generated";
 import { registerServiceWorker, applyPlatformChrome } from "../lib/pwa";
+import { THEME_INIT_SCRIPT } from "../lib/themeInit";
 import { InstallAppPrompt } from "../ui/shared/InstallAppPrompt";
 
 import appCss from "../styles.css?url";
@@ -41,7 +42,7 @@ export const Route = createRootRoute({
         content: "Local-first financial dashboard. Privacy-first, AI-assisted, and installable.",
       },
       // Matches manifest.json's theme_color so the status bar blends with the app.
-      { name: "theme-color", content: "#0f0f17" },
+      { name: "theme-color", content: "#0f0f17" }, // useDOMTheme keeps this in sync
       // iOS/iPadOS ignore the manifest's display mode; these are what make
       // "Add to Home Screen" open a chromeless, full-screen app.
       { name: "apple-mobile-web-app-capable", content: "yes" },
@@ -87,8 +88,11 @@ const sidebarTypeLabels: Record<string, string> = {
 };
 
 function RootDocument({ children }: { children: React.ReactNode }) {
-  const { theme } = useTheme();
-  const isDarkTheme = theme === "dark";
+  // `system` resolves against prefers-color-scheme and updates live; the class
+  // is mirrored onto <html> instead of rendered, so the inline head script and
+  // React never fight over it (and there is no flash of the wrong theme).
+  const theme = useResolvedTheme();
+  useDOMTheme(theme);
   const location = useLocation();
   const isAuthPage =
     location.pathname.startsWith("/sign-in") ||
@@ -144,8 +148,9 @@ function RootDocument({ children }: { children: React.ReactNode }) {
   }, [isAuthPage, location.pathname]);
 
   return (
-    <html lang="en" className={isDarkTheme ? "dark" : "light"} data-theme={theme}>
+    <html lang="en">
       <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <HeadContent />
       </head>
       <body className="bg-page font-sans text-foreground antialiased selection:bg-primary/30">
