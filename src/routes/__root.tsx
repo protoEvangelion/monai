@@ -26,22 +26,9 @@ export const Route = createRootRoute({
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      // viewport-fit=cover lets the app paint under the iPad status bar and
-      // home indicator; safe-area padding is applied in the shell below.
-      {
-        name: "viewport",
-        content: "width=device-width, initial-scale=1, viewport-fit=cover",
-      },
+      { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Monai - Financial Dashboard" },
       { name: "theme-color", content: "#14B8A6" },
-      { name: "description", content: "Local-first financial dashboard you can drive from Apple Shortcuts." },
-      // iOS/iPadOS ignore the manifest display mode; these are what make
-      // "Add to Home Screen" open a chromeless, full-screen app.
-      { name: "apple-mobile-web-app-capable", content: "yes" },
-      { name: "apple-mobile-web-app-title", content: "Monai" },
-      { name: "apple-mobile-web-app-status-bar-style", content: "default" },
-      { name: "mobile-web-app-capable", content: "yes" },
-      { name: "format-detection", content: "telephone=no" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
@@ -52,7 +39,6 @@ export const Route = createRootRoute({
       },
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
       { rel: "icon", href: "/favicon.ico", sizes: "32x32" },
-      { rel: "apple-touch-icon", sizes: "180x180", href: "/apple-touch-icon.png" },
       { rel: "manifest", href: "/manifest.json" },
     ],
   }),
@@ -136,7 +122,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
             <MantineAppProvider>
             <PlaidLinkProvider>
             <LoginSyncEffect isAuthPage={isAuthPage} />
-            <div className="relative flex h-dvh overflow-hidden bg-page text-foreground">
+            <div className="relative flex h-screen overflow-hidden bg-page text-foreground">
               {mounted ? (
                 isAuthPage ? (
                   <div className="z-10 flex grow items-center justify-center p-4">
@@ -180,7 +166,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
                     <div className="z-10 flex min-w-0 grow flex-col overflow-hidden bg-chrome">
                       <AppHeader pageTitle="" onOpenSidebar={() => setSidebarOpen(true)} />
 
-                      <main className="flex min-h-0 grow flex-col overflow-y-auto rounded-tl-3xl bg-page p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6 xl:p-8">
+                      <main className="flex min-h-0 grow flex-col overflow-y-auto rounded-tl-3xl bg-page p-6 xl:p-8">
                         <div className="mx-auto flex w-full min-h-0 flex-1 flex-col">{children}</div>
                       </main>
                     </div>

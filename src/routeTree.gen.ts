@@ -17,13 +17,11 @@ import { Route as CategoriesRouteImport } from './routes/categories'
 import { Route as InvestmentsRouteImport } from './routes/investments'
 import { Route as RecurringsRouteImport } from './routes/recurrings'
 import { Route as RulesRouteImport } from './routes/rules'
-import { Route as ShortcutsRouteImport } from './routes/shortcuts'
 import { Route as TransactionsRouteImport } from './routes/transactions'
 import { Route as ApiChatRouteImport } from './routes/api.chat'
 import { Route as CategoriesNewCategoryRouteImport } from './routes/categories.new-category'
 import { Route as CategoriesNewGroupRouteImport } from './routes/categories.new-group'
 import { Route as SignInSplatRouteImport } from './routes/sign-in.$'
-import { Route as ApiShortcutsSplatRouteImport } from './routes/api.shortcuts.$'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -65,11 +63,6 @@ const RulesRoute = RulesRouteImport.update({
   path: '/rules',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ShortcutsRoute = ShortcutsRouteImport.update({
-  id: '/shortcuts',
-  path: '/shortcuts',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const TransactionsRoute = TransactionsRouteImport.update({
   id: '/transactions',
   path: '/transactions',
@@ -95,11 +88,6 @@ const SignInSplatRoute = SignInSplatRouteImport.update({
   path: '/sign-in/$',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiShortcutsSplatRoute = ApiShortcutsSplatRouteImport.update({
-  id: '/api/shortcuts/$',
-  path: '/api/shortcuts/$',
-  getParentRoute: () => rootRouteImport,
-} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -110,13 +98,11 @@ export interface FileRoutesByFullPath {
   '/investments': typeof InvestmentsRoute
   '/recurrings': typeof RecurringsRoute
   '/rules': typeof RulesRoute
-  '/shortcuts': typeof ShortcutsRoute
   '/transactions': typeof TransactionsRoute
   '/api/chat': typeof ApiChatRoute
   '/categories/new-category': typeof CategoriesNewCategoryRoute
   '/categories/new-group': typeof CategoriesNewGroupRoute
   '/sign-in/$': typeof SignInSplatRoute
-  '/api/shortcuts/$': typeof ApiShortcutsSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -127,13 +113,11 @@ export interface FileRoutesByTo {
   '/investments': typeof InvestmentsRoute
   '/recurrings': typeof RecurringsRoute
   '/rules': typeof RulesRoute
-  '/shortcuts': typeof ShortcutsRoute
   '/transactions': typeof TransactionsRoute
   '/api/chat': typeof ApiChatRoute
   '/categories/new-category': typeof CategoriesNewCategoryRoute
   '/categories/new-group': typeof CategoriesNewGroupRoute
   '/sign-in/$': typeof SignInSplatRoute
-  '/api/shortcuts/$': typeof ApiShortcutsSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -145,13 +129,11 @@ export interface FileRoutesById {
   '/investments': typeof InvestmentsRoute
   '/recurrings': typeof RecurringsRoute
   '/rules': typeof RulesRoute
-  '/shortcuts': typeof ShortcutsRoute
   '/transactions': typeof TransactionsRoute
   '/api/chat': typeof ApiChatRoute
   '/categories/new-category': typeof CategoriesNewCategoryRoute
   '/categories/new-group': typeof CategoriesNewGroupRoute
   '/sign-in/$': typeof SignInSplatRoute
-  '/api/shortcuts/$': typeof ApiShortcutsSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -164,13 +146,11 @@ export interface FileRouteTypes {
     | '/investments'
     | '/recurrings'
     | '/rules'
-    | '/shortcuts'
     | '/transactions'
     | '/api/chat'
     | '/categories/new-category'
     | '/categories/new-group'
     | '/sign-in/$'
-    | '/api/shortcuts/$'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -181,13 +161,11 @@ export interface FileRouteTypes {
     | '/investments'
     | '/recurrings'
     | '/rules'
-    | '/shortcuts'
     | '/transactions'
     | '/api/chat'
     | '/categories/new-category'
     | '/categories/new-group'
     | '/sign-in/$'
-    | '/api/shortcuts/$'
   id:
     | '__root__'
     | '/'
@@ -198,13 +176,11 @@ export interface FileRouteTypes {
     | '/investments'
     | '/recurrings'
     | '/rules'
-    | '/shortcuts'
     | '/transactions'
     | '/api/chat'
     | '/categories/new-category'
     | '/categories/new-group'
     | '/sign-in/$'
-    | '/api/shortcuts/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -216,11 +192,9 @@ export interface RootRouteChildren {
   InvestmentsRoute: typeof InvestmentsRoute
   RecurringsRoute: typeof RecurringsRoute
   RulesRoute: typeof RulesRoute
-  ShortcutsRoute: typeof ShortcutsRoute
   TransactionsRoute: typeof TransactionsRoute
   ApiChatRoute: typeof ApiChatRoute
   SignInSplatRoute: typeof SignInSplatRoute
-  ApiShortcutsSplatRoute: typeof ApiShortcutsSplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -281,13 +255,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RulesRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/shortcuts': {
-      id: '/shortcuts'
-      path: '/shortcuts'
-      fullPath: '/shortcuts'
-      preLoaderRoute: typeof ShortcutsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/transactions': {
       id: '/transactions'
       path: '/transactions'
@@ -323,13 +290,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignInSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/shortcuts/$': {
-      id: '/api/shortcuts/$'
-      path: '/api/shortcuts/$'
-      fullPath: '/api/shortcuts/$'
-      preLoaderRoute: typeof ApiShortcutsSplatRouteImport
-      parentRoute: typeof rootRouteImport
-    }
   }
 }
 
@@ -356,11 +316,9 @@ const rootRouteChildren: RootRouteChildren = {
   InvestmentsRoute: InvestmentsRoute,
   RecurringsRoute: RecurringsRoute,
   RulesRoute: RulesRoute,
-  ShortcutsRoute: ShortcutsRoute,
   TransactionsRoute: TransactionsRoute,
   ApiChatRoute: ApiChatRoute,
   SignInSplatRoute: SignInSplatRoute,
-  ApiShortcutsSplatRoute: ApiShortcutsSplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

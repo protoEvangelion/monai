@@ -13,7 +13,6 @@ import {
   LandmarkIcon,
   TrendingUpIcon,
   ListFilterIcon,
-  SmartphoneIcon,
   XIcon,
 } from "lucide-react";
 import HeaderUser from "../integrations/clerk/header-user";
@@ -189,11 +188,6 @@ export function AppSidebar({
           to="/recurrings"
           icon={<CalendarClockIcon size={18} />}
           label="Recurrings"
-        />
-        <SidebarLink
-          to="/shortcuts"
-          icon={<SmartphoneIcon size={18} />}
-          label="Shortcuts & iPad"
         />
       </nav>
 
