@@ -169,7 +169,44 @@ categories        → id, name, icon, budget_amount, parent_id
 transactions      → id, account_id, category_id, amount, date,
                     merchant_name, note, is_reviewed, is_recurring
 historical_balances → daily snapshots for net worth chart
+api_tokens        → hashed personal tokens for the Shortcuts API
 ```
+
+---
+
+## 📱 Apple Shortcuts & iPad
+
+Visit **`/shortcuts`** in the app (sidebar: *Shortcuts & iPad*) to create a
+personal token, then point an Apple Shortcut at the JSON API.
+
+```
+GET  /api/shortcuts/ping           liveness + which user the token maps to
+GET  /api/shortcuts/summary        spent, income, budget, remaining, unreviewed
+GET  /api/shortcuts/accounts       accounts to pick from
+GET  /api/shortcuts/categories     leaf categories ("Group / Name")
+GET  /api/shortcuts/transactions   recent transactions (?limit=25)
+POST /api/shortcuts/transactions   add one manual transaction
+```
+
+Auth is `Authorization: Bearer monai_sk_...` (also `X-Monai-Token` or
+`?token=`). Tokens are random 192-bit values stored only as a SHA-256 hash;
+the plaintext is shown once at creation. Revoke from `/shortcuts`.
+
+```bash
+curl -s -X POST https://your-monai-host/api/shortcuts/transactions \
+  -H "Authorization: Bearer $MONAI_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"merchant":"Blue Bottle","amount":6.75,"category":"Coffee"}'
+```
+
+Sign convention matches the rest of Monai: **positive = money out**. Send
+`{"direction":"income"}` (or a negative amount) for money in. With no
+`account` given, the first cash/credit account is used; if the user has none,
+a zero-balance *Cash* account is created so the first Shortcut still works.
+
+The app also ships the iPad/PWA extras: `apple-mobile-web-app-*` meta tags,
+a 180px `apple-touch-icon`, a standalone manifest with shortcuts, safe-area
+padding, and a responsive shell, so *Add to Home Screen* opens full screen.
 
 ---
 

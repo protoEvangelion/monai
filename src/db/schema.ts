@@ -115,6 +115,29 @@ export const categorizationRules = sqliteTable(
   (t) => [index("categorization_rules_user_idx").on(t.userId)],
 );
 
+/**
+ * Personal API tokens that let Apple Shortcuts read Monai and add
+ * transactions without a browser session.
+ *
+ * Only a SHA-256 hash of the token is stored, so a database leak cannot be
+ * replayed against the API. `tokenPrefix` stays in clear text purely so the
+ * settings screen can show "which token is this" without ever revealing it.
+ */
+export const apiTokens = sqliteTable(
+  "api_tokens",
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    userId: text("user_id").notNull(),
+    name: text().notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    tokenPrefix: text("token_prefix").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp" }).default(sql`(unixepoch())`),
+    lastUsedAt: integer("last_used_at", { mode: "timestamp" }),
+    revokedAt: integer("revoked_at", { mode: "timestamp" }),
+  },
+  (t) => [index("api_tokens_user_idx").on(t.userId)],
+);
+
 export const historicalBalances = sqliteTable(
   "historical_balances",
   {
