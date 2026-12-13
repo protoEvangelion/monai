@@ -18,7 +18,7 @@ import {
 import HeaderUser from "../integrations/clerk/header-user";
 import { formatCurrency } from "../../lib/format";
 import { useState } from "react";
-import { AppSettingsModal } from "../features/settings/AppSettingsModal";
+import { useAppSettings } from "../features/settings/settings.store";
 
 export type SidebarAccount = {
   type: string;
@@ -89,10 +89,10 @@ export function AppSidebar({
   sidebarAccounts: SidebarAccount[];
   onClose?: () => void;
 }) {
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [expandedSections, setExpandedSections] = useState<Set<string>>(
     () => new Set(),
   );
+  const openSettings = useAppSettings((state) => state.openSettings);
 
   const assets = sidebarAccounts.filter((acc) =>
     ["cash", "investment", "real_estate"].includes(acc.type),
@@ -214,9 +214,11 @@ export function AppSidebar({
                   </button>
                   {expandedSections.has(section.title)
                     ? section.items.map((acc) => (
-                        <div
+                        <Link
                           key={acc.type}
-                          className="flex cursor-pointer items-center justify-between rounded-lg px-2 py-1.5 transition-colors hover:bg-primary/10"
+                          to="/accounts"
+                          onClick={onClose}
+                          className="flex items-center justify-between rounded-lg px-2 py-1.5 transition-colors hover:bg-primary/10"
                         >
                           <div className="flex items-center gap-2">
                             {getSidebarIcon(acc.type)}
@@ -227,7 +229,7 @@ export function AppSidebar({
                           <span className="text-sm font-semibold tabular-nums text-default-500">
                             {formatCurrency(acc.balance)}
                           </span>
-                        </div>
+                        </Link>
                       ))
                     : null}
                 </div>
@@ -248,19 +250,16 @@ export function AppSidebar({
           <SidebarStaticItem
             icon={<SettingsIcon size={18} />}
             label="Settings"
-            onClick={() => setSettingsOpen(true)}
+            onClick={() => openSettings("general")}
           />
           <SidebarStaticItem
             icon={<HelpCircleIcon size={18} />}
             label="Get Help"
+            onClick={() => openSettings("about")}
           />
         </div>
         <div className="h-1" />
       </div>
-      <AppSettingsModal
-        isOpen={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-      />
     </div>
   );
 }

@@ -23,6 +23,7 @@ import { SPLASH_SCREENS } from "../lib/splash-screens.generated";
 import { registerServiceWorker, applyPlatformChrome } from "../lib/pwa";
 import { THEME_INIT_SCRIPT } from "../lib/themeInit";
 import { InstallAppPrompt } from "../ui/shared/InstallAppPrompt";
+import { AppSettingsModal } from "../ui/features/settings/AppSettingsModal";
 
 import appCss from "../styles.css?url";
 
@@ -217,6 +218,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
               ) : null}
             </div>
             <ToastViewport />
+            <AppSettingsModal />
             {!isAuthPage ? <InstallAppPrompt /> : null}
             {import.meta.env.DEV ? <TanStackDevtoolsHost /> : null}
             </PlaidLinkProvider>

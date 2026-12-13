@@ -195,17 +195,35 @@ body {
   padding-top: env(safe-area-inset-top, 0px);
 }
 
+/*
+ * The drawer is its own fixed, full-height layer, so it keeps a comfortable
+ * inset under the system bar and scrolls when the viewport is short (phone
+ * landscape used to push Settings/Get Help below the fold with no way to
+ * reach them).
+ */
 .app-drawer {
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /*
- * Any iOS/iPadOS home-screen app gets the floor, not just the full-bleed ones:
- * iPadOS 26 reports a small inset (~27px) while its title bar eats taps up to
- * roughly 50pt, so trusting env() alone leaves the header unreachable.
+ * iPadOS reports a small inset (~27px) while its title bar eats taps up to
+ * roughly 50pt, so the fixed drawer keeps a taller floor there. The in-flow
+ * shell does not: its content already sits below the reserved bar.
  */
-html[data-ios-standalone="1"] .app-shell,
 html[data-ios-standalone="1"] .app-drawer {
   padding-top: max(env(safe-area-inset-top, 0px), 64px);
+}
+
+/*
+ * Only reserve the bar ourselves when the platform paints it *over* the page.
+ * The app declares `apple-mobile-web-app-status-bar-style: black`, so iOS
+ * usually keeps the page below its bar and reports a zero inset. The old
+ * blanket 64px floor stacked on top of that and showed up as a dead band above
+ * the header.
+ */
+html[data-ios-full-bleed="1"] .app-shell {
+  padding-top: max(env(safe-area-inset-top, 0px), 54px);
 }

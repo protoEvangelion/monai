@@ -1,11 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { CheckIcon, XIcon } from "lucide-react";
 import { SettingsPanel, settingsTabs } from "./SettingsPanels";
-import type { SettingsTab } from "./settings.types";
+import { useAppSettings } from "./settings.store";
 
-export function AppSettingsModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
-  const [activeTab, setActiveTab] = useState<SettingsTab>("general");
+export function AppSettingsModal() {
+  const isOpen = useAppSettings((state) => state.isOpen);
+  const activeTab = useAppSettings((state) => state.activeTab);
+  const setActiveTab = useAppSettings((state) => state.setActiveTab);
+  const onClose = useAppSettings((state) => state.closeSettings);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -64,9 +67,13 @@ export function AppSettingsModal({ isOpen, onClose }: { isOpen: boolean; onClose
           </nav>
         </aside>
 
-        <main className="min-w-0 flex-1 overflow-y-auto p-6">
+        <div
+          role="region"
+          aria-label="Settings content"
+          className="min-w-0 flex-1 overflow-y-auto p-6"
+        >
           <SettingsPanel activeTab={activeTab} />
-        </main>
+        </div>
         <div className="pointer-events-none absolute bottom-4 right-5 flex items-center gap-2 rounded-full bg-success/10 px-3 py-1 text-xs font-semibold text-success">
           <CheckIcon size={13} />
           Local controls

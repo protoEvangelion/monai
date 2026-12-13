@@ -218,7 +218,7 @@ function AccountDetailPanel({
           </button>
         </div>
 
-        <div className="overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="border-b border-divider/60 p-5">
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -381,7 +381,7 @@ export function InvestmentsScreen({ data }: { data: InvestmentsData }) {
   };
 
   return (
-    <div className="flex min-h-[calc(100vh-8rem)] gap-0 overflow-hidden rounded-3xl border border-divider/60 bg-background/70 shadow-sm">
+    <div className="flex min-h-0 flex-1 gap-0 overflow-hidden rounded-3xl border border-divider/60 bg-background/70 shadow-sm">
       <section className="min-w-0 flex-1 overflow-y-auto">
         <div className="sticky top-0 z-10 flex h-14 items-center justify-between border-b border-divider/60 bg-background/90 px-6 backdrop-blur-xl">
           <h1 className="text-lg font-bold">Investments</h1>

@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { Area, AreaChart, Tooltip as ChartTooltip } from "recharts";
 import { formatCurrency } from "../../../lib/format";
 import { useElementSize } from "../dashboard/dashboard.hooks";
+import { useAppSettings } from "../settings/settings.store";
 import { ACCOUNT_CHART_RANGES } from "./accounts.config";
 import type { NetWorthData } from "./accounts.types";
 
@@ -38,6 +39,7 @@ export function AccountSummaryCard({
   totalDebts: number;
 }) {
   const { ref, size } = useElementSize<HTMLDivElement>();
+  const openSettings = useAppSettings((state) => state.openSettings);
   const [range, setRange] = useState<ChartRange>("1M");
   const chartData = useMemo(
     () => filterHistory(netWorthHistory, range),
@@ -60,6 +62,7 @@ export function AccountSummaryCard({
         <button
           type="button"
           aria-label="Account settings"
+          onClick={() => openSettings("connections")}
           className="flex h-9 w-9 items-center justify-center rounded-xl text-default-500 hover:bg-content2"
         >
           <SettingsIcon size={16} />
