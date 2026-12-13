@@ -10,6 +10,7 @@ import { GATEWAY_BASE_URL, GATEWAY_MODEL, gatewayApiKey } from "../services/aiGa
 import {
   accountOverviewQuery,
   monthlyTrendQuery,
+  netWorthTrendQuery,
   searchTransactionsQuery,
   spendingByCategoryQuery,
   topMerchantsQuery,
@@ -45,6 +46,9 @@ Rules:
 - Always use the tools to get numbers. Never invent amounts, merchants, or dates.
 - Assume all accounts unless the user names one. Never ask which account.
 - Only ask a clarifying question when the month or date range is genuinely missing.
+- Questions about net worth, why it moved, or how investments compare to net worth start with netWorthTrend: its per-type change says whether cash fell or debt grew.
+- Never call the same tool twice with the same arguments. If a tool comes back empty, say what is missing instead of searching again.
+- Cap yourself at about four tool calls; answer with what you have.
 - Tools already return positive dollars for both spending and income. Format money as $1,234.56.
 - "Spending" means regular (non-income, non-transfer) transactions. Transfers between your own accounts are not spending.
 - Keep answers short: a one-line takeaway, then at most 5 supporting bullets.
@@ -178,6 +182,25 @@ function buildTools(userId: string, defineTool: PiSdk["defineTool"]): ToolDefini
       }),
       execute: async (_id, params) => {
         const result = await monthlyTrendQuery(userId, params);
+        return { content: [{ type: "text" as const, text: JSON.stringify(result) }], details: undefined };
+      },
+    }),
+    defineTool({
+      name: "netWorthTrend",
+      label: "Net worth trend",
+      description:
+        "Net worth, assets, debts and balances per account type (cash, investment, real_estate, credit, loan) over time, with the change since the window started. Use this for any net-worth question, including why net worth moved less than investments did.",
+      parameters: Type.Object({
+        months: Type.Optional(
+          Type.Number({
+            description: "How many recent months to include, default 12",
+            minimum: 1,
+            maximum: 24,
+          }),
+        ),
+      }),
+      execute: async (_id, params) => {
+        const result = await netWorthTrendQuery(userId, params);
         return { content: [{ type: "text" as const, text: JSON.stringify(result) }], details: undefined };
       },
     }),
@@ -408,7 +431,6 @@ export async function* streamAssistantReply({
     void session.abort();
   };
   signal?.addEventListener("abort", onAbort, { once: true });
-
   const run = session
     .prompt(question)
     .catch((error: unknown) => {
@@ -445,5 +467,17 @@ export async function* streamAssistantReply({
   if (textOpen) {
     yield { type: "TEXT_MESSAGE_END", messageId } as StreamChunk;
   }
+
+  // A timeout stops the run server-side. Say that in the thread instead of
+  // ending the stream silently (or, worse, killing the connection).
+  if (signal?.aborted && signal.reason === "timeout") {
+    yield {
+      type: "RUN_ERROR",
+      message:
+        "That took too long, so I stopped. Try a narrower question, such as one month or one account.",
+    } as StreamChunk;
+    return;
+  }
+
   yield { type: "RUN_FINISHED", threadId, runId } as StreamChunk;
 }

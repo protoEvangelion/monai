@@ -101,13 +101,16 @@ export const Route = createFileRoute("/api/chat")({
         const { history, question } = readTranscript(body);
         if (!question) return Response.json({ error: "No user message" }, { status: 400 });
 
-        const abortController = new AbortController();
+        const runAbort = new AbortController();
         const timeout = setTimeout(
-          () => abortController.abort(),
+          () => runAbort.abort("timeout"),
           gatewayTimeoutSeconds() * 1000,
         );
         // A browser "stop" or navigating away should abort the agent run too.
-        request.signal.addEventListener("abort", () => abortController.abort(), {
+        // Aborting the *response* instead tore down the SSE stream mid-read,
+        // which is what the chat surfaced as "Stream response body read
+        // failed"; the signal lets the agent end the turn with a real message.
+        request.signal.addEventListener("abort", () => runAbort.abort("client"), {
           once: true,
         });
 
@@ -117,14 +120,14 @@ export const Route = createFileRoute("/api/chat")({
               userId: ownerId,
               history,
               question,
-              signal: abortController.signal,
+              signal: runAbort.signal,
             });
           } finally {
             clearTimeout(timeout);
           }
         }
 
-        return toServerSentEventsResponse(withTimeoutCleanup(), { abortController });
+        return toServerSentEventsResponse(withTimeoutCleanup());
       },
     },
   },
