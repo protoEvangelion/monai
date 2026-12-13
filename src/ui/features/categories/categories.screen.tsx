@@ -10,7 +10,7 @@ import {
 } from "@heroui/react";
 import { useRouter } from "@tanstack/react-router";
 import { CirclePlusIcon, PieChartIcon, PlusIcon } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getMonthlyBudgets, updateExpectedIncome } from "../../../server/budget.fns";
 import { getCategories } from "../../../server/categories.fns";
 import { getTransactions } from "../../../server/transactions.fns";
@@ -56,6 +56,14 @@ export function CategoriesScreen({
   });
   const [incomeInput, setIncomeInput] = useState("");
   const [savingIncome, setSavingIncome] = useState(false);
+  const detailRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!vm.detailOpen) return;
+    if (typeof window === "undefined") return;
+    if (!window.matchMedia("(max-width: 1023px)").matches) return;
+    detailRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [vm.detailOpen]);
 
   useEffect(() => {
     setIncomeInput(vm.expectedIncome ? String(vm.expectedIncome) : "");
@@ -78,15 +86,15 @@ export function CategoriesScreen({
 
   return (
     <div className="mx-auto flex w-full max-w-none flex-col gap-5 pb-20">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-        <div className="min-w-0 justify-self-start">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight">Categories</h1>
           <p className="mt-0.5 text-sm text-default-400">
             {groups.length} group{groups.length !== 1 ? "s" : ""} ·{" "}
             {groups.reduce((sum, group) => sum + group.children.length, 0)} categories
           </p>
         </div>
-        <div className="flex items-center gap-3 justify-self-start sm:justify-self-end">
+        <div className="flex items-center gap-3">
           <Dropdown>
             <DropdownTrigger className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition-all hover:brightness-95 active:scale-[0.98]">
               <CirclePlusIcon size={14} />
@@ -123,17 +131,19 @@ export function CategoriesScreen({
         </div>
       </div>
 
-      <CategoryTopCard
-        expectedIncome={vm.expectedIncome}
-        actualIncome={vm.actualIncome}
-        totalSpent={vm.totals.totalSpent}
-        totalBudget={vm.totals.totalBudget}
-        remainingToAssignCents={vm.totals.remainingToAssignCents}
-        incomeInput={incomeInput}
-        savingIncome={savingIncome}
-        onIncomeInputChange={setIncomeInput}
-        onSaveIncome={saveExpectedIncome}
-      />
+      <div className={vm.detailOpen ? "hidden lg:block" : "block"}>
+        <CategoryTopCard
+          expectedIncome={vm.expectedIncome}
+          actualIncome={vm.actualIncome}
+          totalSpent={vm.totals.totalSpent}
+          totalBudget={vm.totals.totalBudget}
+          remainingToAssignCents={vm.totals.remainingToAssignCents}
+          incomeInput={incomeInput}
+          savingIncome={savingIncome}
+          onIncomeInputChange={setIncomeInput}
+          onSaveIncome={saveExpectedIncome}
+        />
+      </div>
 
       {groups.length === 0 ? (
         <Card className="w-full border-divider/50 bg-background/60 backdrop-blur-md">
@@ -153,8 +163,12 @@ export function CategoriesScreen({
           </CardContent>
         </Card>
       ) : (
-        <div className="flex min-h-[56vh] flex-col items-stretch gap-4 md:flex-row">
-          <div className="min-w-0 md:basis-3/5">
+        <div className="flex min-h-[56vh] flex-col items-stretch gap-4 lg:flex-row">
+          <div
+            className={["min-w-0 lg:basis-3/5", vm.detailOpen ? "hidden lg:block" : "block"].join(
+              " ",
+            )}
+          >
             <CategoryTable
               rows={vm.tableRows}
               selectedRowId={vm.selectedRowId}
@@ -164,9 +178,10 @@ export function CategoriesScreen({
             />
           </div>
           <div
+            ref={detailRef}
             className={[
-              "min-w-0 md:flex md:basis-2/5",
-              vm.detailOpen ? "block" : "hidden md:block",
+              "min-w-0 scroll-mt-2 lg:flex lg:basis-2/5",
+              vm.detailOpen ? "block" : "hidden lg:block",
             ].join(" ")}
           >
             <CategoryDetailPanel

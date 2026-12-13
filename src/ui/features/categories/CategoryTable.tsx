@@ -68,9 +68,7 @@ export function CategoryTable({
                     <ChevronRightIcon
                       size={14}
                       className={
-                        expanded
-                          ? "rotate-90 transition-transform"
-                          : "transition-transform"
+                        expanded ? "rotate-90 transition-transform" : "transition-transform"
                       }
                     />
                   </button>
@@ -113,7 +111,7 @@ export function CategoryTable({
         header: () => <span className="block text-right">Spent</span>,
         cell: ({ row, getValue }) => (
           <span
-            className={`block text-right ${row.original.kind === "group" ? "text-base font-semibold text-foreground" : "text-sm font-semibold text-default-700"}`}
+            className={`block text-right tabular-nums ${row.original.kind === "group" ? "text-base font-semibold text-foreground" : "text-sm font-semibold text-default-700"}`}
           >
             {formatCurrency(getValue())}
           </span>
@@ -138,7 +136,7 @@ export function CategoryTable({
         header: () => <span className="block text-left">Budgeted</span>,
         cell: ({ row, getValue }) => (
           <span
-            className={`block text-left ${row.original.kind === "group" ? "text-base font-semibold text-foreground" : "text-sm font-semibold text-foreground"}`}
+            className={`block text-left tabular-nums ${row.original.kind === "group" ? "text-base font-semibold text-foreground" : "text-sm font-semibold text-foreground"}`}
           >
             {formatCurrency(getValue())}
           </span>
@@ -160,24 +158,23 @@ export function CategoryTable({
   );
   const bodyRows = modelRows.filter((row) => row.id !== incomeRow?.id);
 
-  const renderDataRow = (row: (typeof modelRows)[number]) => {
-    const item = row.original;
-    const selected = selectedRowId === item.id;
-    const hovered = hoveredRowId === item.id;
-    const rowSurfaceClass = selected
+  const rowSurfaceClass = (id: string) =>
+    selectedRowId === id
       ? "bg-[color-mix(in_oklch,var(--color-accent)_12%,transparent)]"
-      : hovered
+      : hoveredRowId === id
         ? "bg-[color-mix(in_oklch,var(--color-accent)_16%,transparent)]"
         : "";
+
+  const renderDataRow = (row: (typeof modelRows)[number]) => {
+    const item = row.original;
+    const rowSurface = rowSurfaceClass(item.id);
     const cells = row.getVisibleCells();
     return (
       <tr
         key={row.id}
         className="cursor-pointer"
         onMouseEnter={() => setHoveredRowId(item.id)}
-        onMouseLeave={() =>
-          setHoveredRowId((prev) => (prev === item.id ? null : prev))
-        }
+        onMouseLeave={() => setHoveredRowId((prev) => (prev === item.id ? null : prev))}
         onClick={() => onRowClick(item)}
       >
         {cells.map((cell, ci) => (
@@ -185,7 +182,7 @@ export function CategoryTable({
             key={cell.id}
             className={[
               "px-3 py-2.5 align-middle transition-[background-color,border-color,color] duration-150",
-              rowSurfaceClass,
+              rowSurface,
               cell.column.id === "progress" ? "text-center" : "text-left",
               ci === 0 ? "rounded-l-xl" : "",
               ci === cells.length - 1 ? "rounded-r-xl" : "",
@@ -200,17 +197,88 @@ export function CategoryTable({
 
   const columnGroup = () => (
     <colgroup>
-      <col className="w-[36%]" />
-      <col className="w-[14%]" />
-      <col className="w-[36%]" />
-      <col className="w-[14%]" />
+      <col className="w-[34%]" />
+      <col className="w-[18%]" />
+      <col className="w-[30%]" />
+      <col className="w-[18%]" />
     </colgroup>
   );
+
+  const renderMobileRow = (item: CategoryTableRow) => {
+    const isGroup = item.kind === "group";
+    const isIncome = isGroup && item.groupId === INCOME_GROUP_ID;
+    const expanded = expandedGroupIds.has(item.groupId);
+    const hasBudget = item.budget > 0;
+
+    return (
+      <li
+        key={item.id}
+        className={`flex min-w-0 flex-col px-2 py-1 transition-colors duration-150 ${rowSurfaceClass(item.id)}`}
+      >
+        <div className="flex min-w-0 items-center gap-1">
+          {isGroup && item.childCount > 0 ? (
+            <button
+              type="button"
+              aria-label={expanded ? "Collapse group" : "Expand group"}
+              onClick={() => onToggleExpand(item)}
+              className="-ml-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-default-400 active:bg-default-100"
+            >
+              <ChevronRightIcon
+                size={16}
+                className={expanded ? "rotate-90 transition-transform" : "transition-transform"}
+              />
+            </button>
+          ) : (
+            <span className="h-11 w-9 shrink-0" aria-hidden="true" />
+          )}
+          <button
+            type="button"
+            onClick={() => onRowClick(item)}
+            className="flex min-h-11 min-w-0 flex-1 items-center gap-2 py-1.5 text-left active:opacity-70"
+          >
+            {item.icon ? (
+              <span className="shrink-0 text-sm" aria-hidden="true">
+                {item.icon}
+              </span>
+            ) : null}
+            <span
+              className={`min-w-0 flex-1 truncate ${isGroup ? "text-[15px] font-semibold" : "text-sm font-semibold"} ${selectedRowId === item.id ? "text-primary" : "text-foreground"}`}
+            >
+              {item.name}
+            </span>
+            <span
+              className={`shrink-0 tabular-nums ${isGroup ? "text-[15px] font-semibold" : "text-sm font-semibold text-default-700"}`}
+            >
+              {formatCurrency(item.spent)}
+            </span>
+          </button>
+        </div>
+        {hasBudget ? (
+          <div className="flex min-w-0 items-center gap-2 pl-9 pr-0.5">
+            <div className="min-w-0 flex-1">
+              <BudgetProgress
+                spent={item.spent}
+                budget={item.budget}
+                tone={isIncome ? "income" : "spend"}
+              />
+            </div>
+            <span className="shrink-0 text-[11px] tabular-nums text-default-400">
+              of {formatCurrency(item.budget)}
+            </span>
+          </div>
+        ) : null}
+      </li>
+    );
+  };
 
   return (
     <Card className="w-full min-w-0 overflow-hidden bg-content1 shadow-none">
       <CardContent className="p-0">
-        <div className="overflow-hidden">
+        <ul className="flex flex-col divide-y divide-divider/20 py-1 md:hidden">
+          {incomeRow ? renderMobileRow(incomeRow.original) : null}
+          {bodyRows.map((row) => renderMobileRow(row.original))}
+        </ul>
+        <div className="hidden overflow-hidden md:block">
           {incomeRow ? (
             <table
               aria-label="Income"
@@ -230,18 +298,15 @@ export function CategoryTable({
                       key={header.id}
                       className={`px-3 py-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-default-400 ${
                         header.id === "category"
-                          ? "w-[36%] text-left"
+                          ? "w-[34%] text-left"
                           : header.id === "progress"
-                            ? "w-[36%] text-center"
-                            : "w-[14%] text-left"
+                            ? "w-[30%] text-center"
+                            : "w-[18%] whitespace-nowrap text-left"
                       }`}
                     >
                       {header.isPlaceholder
                         ? null
-                        : flexRender(
-                            header.column.columnDef.header,
-                            header.getContext(),
-                          )}
+                        : flexRender(header.column.columnDef.header, header.getContext())}
                     </th>
                   ))}
                 </tr>
