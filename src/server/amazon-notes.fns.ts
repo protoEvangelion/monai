@@ -6,6 +6,7 @@ import {
   matchAmazonNotes,
   parseAmazonScrape,
   rowMatchesAmazonTarget,
+  scrapeStopBefore,
   type AmazonWorklistRow,
 } from "./amazon-match";
 
@@ -98,6 +99,22 @@ function parseTargets(raw: string | undefined) {
     .filter(Boolean);
   return list.length > 0 ? list : ("all" as const);
 }
+
+/**
+ * How far back the bookmarklet has to scrape: the oldest unreviewed Amazon
+ * charge that still has no note. The setup page bakes this date into the
+ * bookmarklet link, because the script runs on amazon.com and cannot ask Monai.
+ */
+export const amazonScrapeCutoff = createServerFn().handler(async () => {
+  const { userId } = await getAuthOrDevAuth();
+  if (!userId) throw new Error("Unauthorized");
+  const rows = await loadAmazonWorklist(userId, true);
+  const stopBefore = scrapeStopBefore(rows);
+  return {
+    stopBefore,
+    waitingCount: rows.length,
+  };
+});
 
 /**
  * Match pasted Amazon payment history against Monai charges and (optionally)

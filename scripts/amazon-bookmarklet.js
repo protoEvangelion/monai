@@ -19,9 +19,43 @@
    * It cannot be read from localStorage at runtime: this runs on amazon.com, and
    * localStorage is per-origin, so Amazon's storage knows nothing about Monai. */
   const MONAI_ORIGIN = "@@MONAI_ORIGIN@@";
+  /* Baked in by the setup page: the oldest unreviewed Amazon charge that still
+   * has no note (YYYY-MM-DD), or null when nothing is waiting. Paging stops
+   * once the list reaches it, so a run no longer walks back over 200 orders
+   * that are already noted. */
+  const STOP_BEFORE = "@@STOP_BEFORE@@";
+  /* Bank rows can post a few days after Amazon's charge date (the matcher
+   * allows 3), so keep scraping a little past the cutoff to be safe. */
+  const STOP_SLACK_DAYS = 4;
   const MAX_UNIQUE_ORDERS = 200;
   const DELAY_MS = 400;
   const PAGE_WAIT_MS = 12000;
+
+  const stopDate = (() => {
+    if (typeof STOP_BEFORE !== "string" || !STOP_BEFORE) return null;
+    const parsed = new Date(`${STOP_BEFORE}T00:00:00`);
+    if (Number.isNaN(parsed.getTime())) return null;
+    parsed.setDate(parsed.getDate() - STOP_SLACK_DAYS);
+    return parsed;
+  })();
+
+  const paymentTime = (dateText) => {
+    if (!dateText) return null;
+    const parsed = new Date(dateText);
+    return Number.isNaN(parsed.getTime()) ? null : parsed.getTime();
+  };
+
+  const reachedCutoff = (rows, cutoff = stopDate) => {
+    if (!cutoff) return false;
+    const limit = cutoff.getTime();
+    let oldest = null;
+    for (const row of rows) {
+      const time = paymentTime(row.payment_date);
+      if (time === null) continue;
+      if (oldest === null || time < oldest) oldest = time;
+    }
+    return oldest !== null && oldest <= limit;
+  };
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -152,7 +186,9 @@
   };
 
   const AMOUNT_RE = /[-+]?\$[\d,]+\.\d{2}/;
-  const PAYMENT_DATE_RE = /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}, \d{4}\b/;
+  // No \b anchors: cells concatenate without spaces, so the month often follows
+  // a digit ("Order #111-1111111-1111111Nov 12, 2026") and has no word boundary.
+  const PAYMENT_DATE_RE = /(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}, \d{4}/;
   // Amazon order numbers are 3-7-7 (111-7199840-3145824) or the digital D01 form.
   // Anchoring the groups matters: the row text runs straight into the amount
   // ("...3145824-$23.54"), so a loose [A-Za-z0-9-]+ swallows the trailing dash.
@@ -348,7 +384,7 @@
 
   /* Click "next page" if there is one, otherwise scroll; whatever the page
    * fetches in response is captured on the way past. */
-  const collectFurtherPages = async (maxPages) => {
+  const collectFurtherPages = async (maxPages, cutoff) => {
     const captured = [];
     const originalFetch = window.fetch;
     const originalOpen = XMLHttpRequest.prototype.open;
@@ -381,6 +417,7 @@
 
     try {
       for (let page = 0; page < maxPages; page += 1) {
+        if (reachedCutoff(paymentsFromList(captured.flat()), cutoff)) break;
         const before = captured.length;
         const control = [...document.querySelectorAll('[role="button"], button, a')].find((el) =>
           /next page|load more|show more/i.test(
@@ -680,7 +717,7 @@
       source = "next-data";
       say(`found ${payments.length} payments in the page data…`);
 
-      if (hasMore) {
+      if (hasMore && !reachedCutoff(payments)) {
         const extra = await collectFurtherPages(15);
         const known = new Set(payments.map((payment) => `${payment.order_id}:${payment.amount_cents}`));
         for (const payment of paymentsFromList(extra)) {
@@ -714,7 +751,11 @@
 
       // Row count is the progress signal here, not captured responses.
       let idleRounds = 0;
-      while (uniqueOrderCount(payments) < MAX_UNIQUE_ORDERS && idleRounds < 2) {
+      while (
+        uniqueOrderCount(payments) < MAX_UNIQUE_ORDERS &&
+        idleRounds < 2 &&
+        !reachedCutoff(payments)
+      ) {
         scrollForMore();
         await sleep(1500);
         if (mergeDomRows() === 0) idleRounds += 1;
@@ -742,6 +783,8 @@
       say(`page ${pageIndex + 1} · ${payments.length} payments · ${orderCount} orders`);
 
       if (orderCount >= MAX_UNIQUE_ORDERS) break;
+      // Oldest row is past the last unreviewed charge that needs a note.
+      if (reachedCutoff(payments)) break;
 
       const next = findNextPageButton();
       if (!next) {
@@ -789,6 +832,12 @@
     // pagination uses. Capping this lower silently dropped notes for every
     // payment past the cap even though their amounts had been collected.
     const toFetch = payments.filter((payment) => {
+      // Payments older than the cutoff cannot belong to a charge that still
+      // needs a note, so do not spend a request on their order page.
+      if (stopDate) {
+        const time = paymentTime(payment.payment_date);
+        if (time !== null && time < stopDate.getTime()) return false;
+      }
       if (seenOrders.has(payment.order_id)) return false;
       if (seenOrders.size >= MAX_UNIQUE_ORDERS) return false;
       seenOrders.add(payment.order_id);

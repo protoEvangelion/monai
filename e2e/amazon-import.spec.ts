@@ -35,6 +35,9 @@ test.describe('amazon import', () => {
     const source = decodeURIComponent(href!.slice('javascript:'.length))
     expect(source).toContain('cpe/yourpayments/transactions')
     expect(source).toContain('/amazon-import#')
+    // No unreviewed Amazon charge in the test DB, so no stop date is baked in.
+    expect(source).toContain('const STOP_BEFORE = null;')
+    await expect(page.getByText(/No unreviewed Amazon charge is waiting for a note/)).toBeVisible()
   })
 
   test('runs the import from a payload in the URL fragment', async ({ page }) => {

@@ -5,6 +5,7 @@ import bookmarkletSource from "../../scripts/amazon-bookmarklet.js?raw";
 import { requireAllowedSession } from "../lib/devAuth";
 import { initialHash } from "../lib/initialHash";
 import {
+  amazonScrapeCutoff,
   reconcileAmazonNotes,
   type AmazonReconcileResult,
 } from "../server/amazon-notes.fns";
@@ -268,8 +269,37 @@ function Report({
   );
 }
 
+function localDateStamp(unixSeconds: number) {
+  const date = new Date(unixSeconds * 1000);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 function Setup() {
   const linkRef = useRef<HTMLAnchorElement | null>(null);
+  const cutoff = useServerFn(amazonScrapeCutoff);
+  const [waiting, setWaiting] = useState<{ stopBefore: number | null; waitingCount: number } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const result = await (cutoff as unknown as () => Promise<{
+          stopBefore: number | null;
+          waitingCount: number;
+        }>)();
+        if (!cancelled) setWaiting(result);
+      } catch {
+        if (!cancelled) setWaiting({ stopBefore: null, waitingCount: 0 });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [cutoff]);
 
   // Set the href through the DOM, not as a prop: React 19 replaces a
   // javascript: href with a "blocked as a security precaution" thrower.
@@ -277,14 +307,15 @@ function Setup() {
   // decoded by the browser, so comments and newlines survive intact.
   //
   // The origin is baked in here, not resolved at runtime: the script runs on
-  // amazon.com, where localStorage belongs to Amazon, not to us.
+  // amazon.com, where localStorage belongs to Amazon, not to us. The stop date
+  // is baked for the same reason — the script cannot read Monai's database.
   useEffect(() => {
-    const source = bookmarkletSource.replace(
-      '"@@MONAI_ORIGIN@@"',
-      JSON.stringify(window.location.origin),
-    );
+    const stopBefore = waiting?.stopBefore ? localDateStamp(waiting.stopBefore) : null;
+    const source = bookmarkletSource
+      .replace('"@@MONAI_ORIGIN@@"', JSON.stringify(window.location.origin))
+      .replace('"@@STOP_BEFORE@@"', JSON.stringify(stopBefore));
     linkRef.current?.setAttribute("href", `javascript:${encodeURIComponent(source)}`);
-  }, []);
+  }, [waiting]);
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-10">
@@ -326,7 +357,14 @@ function Setup() {
           <span className="font-semibold">3. Click the bookmark</span>
           <span className="text-xs text-muted-foreground">
             It scrolls through your payments, fetches each order, then comes back here with the
-            report. Keep the tab open; 200 orders takes a few minutes.
+            report. Keep the tab open.
+          </span>
+          <span className="text-xs text-muted-foreground">
+            {waiting === null
+              ? "Working out how far back it needs to scrape…"
+              : waiting.stopBefore === null
+                ? "No unreviewed Amazon charge is waiting for a note, so a run would do nothing."
+                : `Stops at ${new Date(waiting.stopBefore * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} - the oldest of ${waiting.waitingCount} unreviewed Amazon charge${waiting.waitingCount === 1 ? "" : "s"} with no note. Drag the button again whenever that changes.`}
           </span>
         </li>
       </ol>

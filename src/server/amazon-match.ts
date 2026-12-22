@@ -199,6 +199,22 @@ function skipFor(row: AmazonWorklistRow) {
   };
 }
 
+/**
+ * Oldest bank date (unix seconds) among the rows still waiting for a note.
+ *
+ * The bookmarklet scrapes newest-first and has no idea what Monai already
+ * knows, so it cannot decide where to stop on its own. Baking this date into
+ * the bookmark means it can walk back only as far as the oldest charge that
+ * still needs a note, instead of paging through all 200 orders every run.
+ */
+export function scrapeStopBefore(rows: AmazonWorklistRow[]): number | null {
+  let oldest: number | null = null;
+  for (const row of rows) {
+    if (oldest === null || row.date < oldest) oldest = row.date;
+  }
+  return oldest;
+}
+
 /** Matches a Monai descriptor against `--targets`-style input. */
 export function rowMatchesAmazonTarget(row: AmazonWorklistRow, target: string) {
   const trimmed = target.trim();

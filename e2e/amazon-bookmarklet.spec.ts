@@ -6,10 +6,18 @@ import { expect, test, type Page } from '@playwright/test'
 // swallows the handoff so a test can read the payload out of the URL instead of
 // navigating into the app (which strips the fragment on hydration).
 const SINK = 'http://localhost:3000/fixture'
-const SOURCE = readFileSync(
-  path.resolve(process.cwd(), 'scripts/amazon-bookmarklet.js'),
-  'utf8',
-).replace('"@@MONAI_ORIGIN@@"', JSON.stringify(SINK))
+const RAW_SOURCE = readFileSync(path.resolve(process.cwd(), 'scripts/amazon-bookmarklet.js'), 'utf8')
+
+/** Builds the bookmarklet for a test. `stopBefore` mirrors what the setup page
+ * bakes in from the oldest unreviewed Amazon charge with no note. */
+function sourceFor(stopBefore: string | null = null) {
+  return RAW_SOURCE.replace('"@@MONAI_ORIGIN@@"', JSON.stringify(SINK)).replace(
+    '"@@STOP_BEFORE@@"',
+    JSON.stringify(stopBefore),
+  )
+}
+
+const SOURCE = sourceFor()
 
 async function routeSink(page: Page) {
   await page.route('**/fixture/amazon-import*', (route) =>
@@ -115,12 +123,12 @@ async function openAmazonShell(page: Page, bodyHtml: string) {
   await page.goto('/fixture/shell.html')
 }
 
-async function injectBookmarklet(page: Page) {
+async function injectBookmarklet(page: Page, source: string = SOURCE) {
   await page.evaluate((source) => {
     const script = document.createElement('script')
     script.textContent = source
     document.body.appendChild(script)
-  }, SOURCE)
+  }, source)
 }
 
 test.describe('amazon bookmarklet', () => {
@@ -400,6 +408,47 @@ test.describe('amazon bookmarklet', () => {
     const payload = await readPayload(page)
     expect(payload.orderDiagnostics).toMatchObject({ fetched: 0, withNote: 0, failed: 2 })
     expect(payload.orderDiagnostics?.errors?.[0]).toContain('Sign-in page while fetching order details')
+  })
+
+  test('stops paging and skips order fetches past the cutoff date', async ({ page }) => {
+    await routeSink(page)
+    const orderRequests: string[] = []
+    await page.route('**/gp/css/order-details**', (route) => {
+      orderRequests.push(route.request().url())
+      return route.fulfill({ contentType: 'text/html', body: ORDER_PAGE })
+    })
+
+    // Page 1 is November, page 2 is October. With a cutoff of 2026-11-01 the
+    // script should read page 2 (plus the 4-day bank-posting slack), then stop -
+    // and never request order details for the October rows.
+    const pageHtml = `<title>Transactions</title><table id="t">
+        <tr><td><a href="/gp/css/order-details?orderID=111-1111111-1111111">Order #111-1111111-1111111</a></td><td>Nov 12, 2026</td><td>$10.00</td></tr>
+        <tr><td><a href="/gp/css/order-details?orderID=222-2222222-2222222">Order #222-2222222-2222222</a></td><td>Nov 10, 2026</td><td>$20.00</td></tr>
+      </table>
+      <button name="DefaultNextPageNavigationEvent">Next Page</button>
+      <script>
+        document.querySelector('button').addEventListener('click', () => {
+          document.querySelector('#t').innerHTML =
+            '<tr><td><a href="/gp/css/order-details?orderID=333-3333333-3333333">Order #333-3333333-3333333</a></td><td>Oct 20, 2026</td><td>$30.00</td></tr>' +
+            '<tr><td><a href="/gp/css/order-details?orderID=444-4444444-4444444">Order #444-4444444-4444444</a></td><td>Oct 15, 2026</td><td>$40.00</td></tr>'
+          document.querySelector('button').remove()
+        })
+      </script>`
+    await page.route('**/fixture/cutoff.html', (route) =>
+      route.fulfill({ contentType: 'text/html', body: pageHtml }),
+    )
+    await page.goto('/fixture/cutoff.html')
+    await injectBookmarklet(page, sourceFor('2026-11-01'))
+
+    const payload = await readPayload(page)
+    // Both pages were read so the cutoff was actually crossed.
+    expect(payload.payments).toHaveLength(4)
+    // But only the November orders had their detail page fetched.
+    expect(payload.orders.map((order) => order.order_id)).toEqual([
+      '111-1111111-1111111',
+      '222-2222222-2222222',
+    ])
+    expect(orderRequests.every((url) => !/333|444/.test(url))).toBe(true)
   })
 
   test('reports what it saw when no frame looks like the payments table', async ({ page }) => {
