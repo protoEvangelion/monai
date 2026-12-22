@@ -400,28 +400,67 @@
     return payments;
   };
 
+  const isDisabledControl = (el) =>
+    Boolean(el.disabled) ||
+    el.getAttribute("aria-disabled") === "true" ||
+    /(^|\s)disabled(\s|$)/i.test(el.getAttribute("class") || "");
+
+  /* The table and its pagination live in the same widget, and Amazon mounts that
+   * widget inside a frame on some accounts. Searching only the top document
+   * parsed page 1 and then silently stopped at 20 payments, so walk every
+   * readable document and accept whatever wrapper Amazon uses today. */
   const findNextPageButton = () => {
-    const candidates = [
-      ...document.querySelectorAll('input[type="submit"], button[type="submit"], button'),
-    ];
-    return (
-      candidates.find((el) =>
-        /next page/i.test(
-          el.getAttribute("aria-label") ||
-            el.textContent ||
-            el.getAttribute("aria-labelledby") ||
-            "",
+    const selector = 'input[type="submit"], button, [role="button"], a';
+    for (const doc of readableDocuments().documents) {
+      const candidates = [...doc.querySelectorAll(selector)].filter(
+        (el) => !isDisabledControl(el),
+      );
+      const byLabel = candidates.find((el) =>
+        /next page|load more|show more/i.test(
+          `${el.getAttribute("aria-label") || ""} ${el.textContent || ""} ${el.getAttribute("aria-labelledby") || ""}`,
         ),
-      ) ??
-      candidates.find((el) => /DefaultNextPageNavigationEvent/.test(el.getAttribute("name") || ""))
-    );
+      );
+      if (byLabel) return byLabel;
+      const byName = candidates.find((el) =>
+        /DefaultNextPageNavigationEvent/i.test(
+          `${el.getAttribute("name") || ""} ${el.getAttribute("href") || ""} ${el.getAttribute("onclick") || ""}`,
+        ),
+      );
+      if (byName) return byName;
+    }
+    return null;
+  };
+
+  /* Some layouts load the next batch on scroll instead of a control. */
+  const scrollForMore = () => {
+    try {
+      window.scrollTo(0, document.body.scrollHeight);
+    } catch {
+      /* ignore */
+    }
+    for (const doc of readableDocuments().documents) {
+      if (doc === document) continue;
+      try {
+        doc.defaultView?.scrollTo(0, doc.body.scrollHeight);
+      } catch {
+        /* ignore */
+      }
+    }
   };
 
   const clickNextPage = async () => {
     const next = findNextPageButton();
-    if (!next || next.disabled) return false;
+    if (!next) return false;
 
     const before = firstOrderKey();
+    // A real navigation would unload the page and throw away everything read so
+    // far, so keep the click in-page; a SPA handler still runs normally.
+    if (next.tagName === "A") {
+      next.ownerDocument.addEventListener("click", (event) => event.preventDefault(), {
+        capture: true,
+        once: true,
+      });
+    }
     next.click();
 
     const deadline = Date.now() + PAGE_WAIT_MS;
@@ -453,6 +492,7 @@
     const titles = [];
     for (const re of [
       /<a[^>]+href="[^"]*(?:ppx_hzod_title_dt_b_fed_asin_title|ppx_yo_dt_b_asin_title)[^"]*"[^>]*>([\s\S]*?)<\/a>/gi,
+      /<a[^>]+href="[^"]*\/gp\/product\/[^"]*"[^>]*>([\s\S]{8,400}?)<\/a>/gi,
       /<img[^>]+alt="([^"]+)"[^>]*>/gi,
     ]) {
       let match;
@@ -541,8 +581,10 @@
 
     const seen = new Set();
     let pageIndex = 0;
+    let scrollRounds = 0;
 
     while (source === "dom") {
+      const beforeParse = payments.length;
       for (const row of parsePaymentsFromDom()) {
         const key = `${row.order_id}:${row.amount_cents}`;
         if (seen.has(key)) continue;
@@ -550,6 +592,7 @@
         payments.push(row);
         if (uniqueOrderCount(payments) >= MAX_UNIQUE_ORDERS) break;
       }
+      if (payments.length > beforeParse) scrollRounds = 0;
 
       const orderCount = uniqueOrderCount(payments);
       say(`page ${pageIndex + 1} · ${payments.length} payments · ${orderCount} orders`);
@@ -557,11 +600,20 @@
       if (orderCount >= MAX_UNIQUE_ORDERS) break;
 
       const next = findNextPageButton();
-      if (!next || next.disabled) break;
+      if (!next) {
+        // No control: the page may append the next batch on scroll instead.
+        if (scrollRounds >= 2) break;
+        scrollRounds += 1;
+        scrollForMore();
+        await sleep(1500);
+        if (payments.length > beforeParse) pageIndex += 1;
+        continue;
+      }
 
       await sleep(DELAY_MS);
       try {
-        await clickNextPage();
+        const advanced = await clickNextPage();
+        if (!advanced) break;
       } catch (error) {
         console.warn("[monai-amazon] pagination stopped:", error.message);
         break;
@@ -595,18 +647,39 @@
       return true;
     });
 
+    /* Notes only exist if an order page yields an item title. When none of them
+     * do, the report needs to say what Amazon served instead of "nothing
+     * matched" — otherwise a markup change is indistinguishable from a bad
+     * date. */
+    const orderDiagnostics = { fetched: 0, withNote: 0, failed: 0, samples: [] };
+
     for (const [index, payment] of toFetch.entries()) {
       say(`order ${index + 1}/${toFetch.length}…`);
       await sleep(DELAY_MS);
       try {
         const html = await fetchOrderHtml(payment.href);
+        orderDiagnostics.fetched += 1;
         const order = parseOrderDetails(html, payment.order_id);
+        const suggestedNote = buildNote(order);
+        if (suggestedNote) orderDiagnostics.withNote += 1;
+        else if (orderDiagnostics.samples.length < 3)
+          orderDiagnostics.samples.push({
+            order_id: payment.order_id,
+            page_title: stripTags(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "").slice(
+              0,
+              120,
+            ),
+            html_length: html.length,
+            product_links: (html.match(/\/gp\/product\//g) || []).length,
+            ppx_links: [...new Set(html.match(/ppx_[a-z0-9_]+/g) || [])].slice(0, 4),
+          });
         orders.push({
           order_id: order.order_id,
           order_date: order.order_date,
-          suggestedNote: buildNote(order),
+          suggestedNote,
         });
       } catch (error) {
+        orderDiagnostics.failed += 1;
         orders.push({ order_id: payment.order_id, error: String(error) });
       }
     }
@@ -622,6 +695,7 @@
         payment_date: payment.payment_date,
       })),
       orders,
+      orderDiagnostics,
     };
 
     say(`sending ${payments.length} payments to Monai…`);

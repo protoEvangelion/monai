@@ -32,11 +32,33 @@ export const Route = createFileRoute("/amazon-import")({
   beforeLoad: async () => await authStateFn(),
 });
 
+type OrderDiagnostics = {
+  fetched: number;
+  withNote: number;
+  failed: number;
+  samples: Array<{
+    order_id: string;
+    page_title: string;
+    html_length: number;
+    product_links: number;
+    ppx_links: string[];
+  }>;
+};
+
 type ImportState =
   | { kind: "idle" }
   | { kind: "running" }
-  | { kind: "done"; result: AmazonReconcileResult }
+  | { kind: "done"; result: AmazonReconcileResult; orderDiagnostics?: OrderDiagnostics }
   | { kind: "error"; message: string };
+
+function readOrderDiagnostics(scrapeJson: string): OrderDiagnostics | undefined {
+  try {
+    const parsed = JSON.parse(scrapeJson) as { orderDiagnostics?: OrderDiagnostics };
+    return parsed.orderDiagnostics;
+  } catch {
+    return undefined;
+  }
+}
 
 function decodeFragment(hash: string) {
   const raw = hash.replace(/^#/, "");
@@ -84,6 +106,7 @@ export function AmazonImportRoute() {
 
     // Drop the hash so a refresh cannot replay the same import.
     window.history.replaceState(null, "", window.location.pathname);
+    const orderDiagnostics = readOrderDiagnostics(scrapeJson);
     setState({ kind: "running" });
 
     void (async () => {
@@ -93,7 +116,7 @@ export function AmazonImportRoute() {
         }) => Promise<AmazonReconcileResult>)({
           data: { scrapeJson, targets: "all" },
         })) as AmazonReconcileResult;
-        setState({ kind: "done", result });
+        setState({ kind: "done", result, orderDiagnostics });
       } catch (error) {
         setState({ kind: "error", message: errorMessage(error) });
       }
@@ -121,12 +144,20 @@ export function AmazonImportRoute() {
         </div>
       ) : null}
 
-      {state.kind === "done" ? <Report result={state.result} /> : null}
+      {state.kind === "done" ? (
+        <Report result={state.result} orderDiagnostics={state.orderDiagnostics} />
+      ) : null}
     </main>
   );
 }
 
-function Report({ result }: { result: AmazonReconcileResult }) {
+function Report({
+  result,
+  orderDiagnostics,
+}: {
+  result: AmazonReconcileResult;
+  orderDiagnostics?: OrderDiagnostics;
+}) {
   return (
     <div className="flex flex-col gap-4">
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -144,6 +175,31 @@ function Report({ result }: { result: AmazonReconcileResult }) {
           </div>
         ))}
       </dl>
+
+      {orderDiagnostics && orderDiagnostics.fetched > 0 && orderDiagnostics.withNote === 0 ? (
+        <div className="rounded-xl border border-warning/50 bg-warning-soft px-4 py-3 text-sm">
+          <p className="font-semibold">
+            Amazon&apos;s order pages returned no item titles, so no notes could be built.
+          </p>
+          <p className="mt-1 text-muted-foreground">
+            {orderDiagnostics.failed > 0
+              ? `${orderDiagnostics.failed} of ${orderDiagnostics.fetched + orderDiagnostics.failed} order pages failed to load. `
+              : null}
+            Re-drag the bookmarklet from this page after an update, then run it again.
+          </p>
+          {orderDiagnostics.samples.length > 0 ? (
+            <ul className="mt-2 flex flex-col gap-1 text-xs text-muted-foreground">
+              {orderDiagnostics.samples.map((sample) => (
+                <li key={sample.order_id}>
+                  Order {sample.order_id}: title &quot;{sample.page_title || "(none)"}&quot;,{" "}
+                  {sample.html_length} chars, {sample.product_links} product links, ppx:{" "}
+                  {sample.ppx_links.length > 0 ? sample.ppx_links.join(", ") : "none"}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
 
       {result.updatedCount === 0 && result.matchedCount === 0 ? (
         <p className="text-sm text-muted-foreground">

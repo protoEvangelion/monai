@@ -29,6 +29,12 @@ async function readPayload(page: Page) {
     source?: string
     payments: { order_id: string; amount_cents: number; payment_date: string | null }[]
     orders: { order_id: string; suggestedNote: string | null }[]
+    orderDiagnostics?: {
+      fetched: number
+      withNote: number
+      failed: number
+      samples: { order_id: string; product_links: number; html_length: number }[]
+    }
   }
 }
 
@@ -243,6 +249,55 @@ test.describe('amazon bookmarklet', () => {
     expect(payload.payments.map((payment) => payment.amount_cents)).toEqual([
       533, 21287, 3000, 4444,
     ])
+  })
+
+  test('paginates inside the same frame that holds the payments table', async ({ page }) => {
+    await routeSink(page)
+    await page.route('**/gp/css/order-details**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: ORDER_PAGE }),
+    )
+    // The whole widget — table and Next Page control — lives in one frame, which
+    // is how Amazon mounts it on some accounts. Looking for the control in the
+    // top document only would stop after the first 20 payments.
+    const frameHtml = `${PAYMENTS_TABLE.split('</table>')[0]}</table>
+      <button aria-label="Next Page">Next Page</button>
+      <script>
+        document.querySelector('button').addEventListener('click', () => {
+          document.querySelector('table').innerHTML =
+            '<tr><td><a href="/gp/css/order-details?orderID=333-4445556-6667778">Order #333-4445556-6667778</a></td>' +
+            '<td>Nov 01, 2026</td><td>$7.77</td></tr>'
+          document.querySelector('button').remove()
+        })
+      </script>`
+    await page.route('**/fixture/framed.html', (route) =>
+      route.fulfill({ contentType: 'text/html', body: frameHtml }),
+    )
+    await openAmazonShell(page, '<iframe src="/fixture/framed.html"></iframe>')
+    await injectBookmarklet(page)
+
+    const payload = await readPayload(page)
+    expect(payload.source).toBe('dom')
+    expect(payload.payments.map((payment) => payment.amount_cents)).toEqual([4250, 1599, 777])
+  })
+
+  test('says so when order pages yield no item titles', async ({ page }) => {
+    await routeSink(page)
+    await page.route('**/gp/css/order-details**', (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: '<title>Order details</title><p>Something Amazon changed.</p>',
+      }),
+    )
+    await page.route('**/fixture/orders.html', (route) =>
+      route.fulfill({ contentType: 'text/html', body: PAYMENTS_TABLE }),
+    )
+    await page.goto('/fixture/orders.html')
+    await injectBookmarklet(page)
+
+    const payload = await readPayload(page)
+    expect(payload.orders.every((order) => order.suggestedNote === null)).toBe(true)
+    expect(payload.orderDiagnostics).toMatchObject({ fetched: 2, withNote: 0, failed: 0 })
+    expect(payload.orderDiagnostics?.samples[0]?.product_links).toBe(0)
   })
 
   test('reports what it saw when no frame looks like the payments table', async ({ page }) => {
