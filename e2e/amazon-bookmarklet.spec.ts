@@ -300,6 +300,63 @@ test.describe('amazon bookmarklet', () => {
     expect(payload.orderDiagnostics?.samples[0]?.product_links).toBe(0)
   })
 
+  test('reads the wallet app rows, where the order number is text and href is #', async ({
+    page,
+  }) => {
+    await routeSink(page)
+    await page.route('**/gp/css/order-details**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: ORDER_PAGE }),
+    )
+    // Shape taken from a real scrape: React Native Web anchors with href="#",
+    // data-testid="transaction-link", the order number in the row text, and the
+    // list in its own overflow container that appends more rows on scroll.
+    const walletHtml = `<title>Your Payments</title><div id="__next">
+      <div data-testid="LoadingViewFacadeTestID"></div>
+      <div id="scroller" style="height:160px;overflow-y:auto">
+        <div id="list">
+          <a href="#" role="link" data-testid="transaction-link" style="display:block;height:120px">
+            <span>Dec 20, 2026</span><span>·</span><span>Amazon.com</span>
+            <div>Prime Visa</div><div>Order #111-7199840-3145824</div><div>-$23.54</div><div>Charged</div>
+          </a>
+          <a href="#" role="link" data-testid="transaction-link" style="display:block;height:120px">
+            <span>Dec 19, 2026</span><span>·</span><span>Amazon.com</span>
+            <div>Visa Signature</div><div>Order #111-1041634-3234644</div><div>-$49.49</div><div>Charged</div>
+          </a>
+        </div>
+      </div>
+    </div>
+    <script>
+      let page = 1
+      const scroller = document.getElementById('scroller')
+      scroller.addEventListener('scroll', () => {
+        if (page >= 2) return
+        if (scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 4) return
+        page += 1
+        setTimeout(() => {
+          document.getElementById('list').insertAdjacentHTML(
+            'beforeend',
+            '<a href="#" role="link" data-testid="transaction-link" style="display:block;height:120px">' +
+              '<span>Dec 01, 2026</span><span>Amazon.com</span>' +
+              '<div>Order #111-0000000-0000001</div><div>-$7.77</div><div>Charged</div></a>',
+          )
+        }, 150)
+      })
+    </script>`
+    await page.route('**/fixture/wallet.html', (route) =>
+      route.fulfill({ contentType: 'text/html', body: walletHtml }),
+    )
+    await page.goto('/fixture/wallet.html')
+    await injectBookmarklet(page)
+
+    const payload = await readPayload(page)
+    expect(payload.source).toBe('dom')
+    expect(payload.payments.map((payment) => payment.amount_cents)).toEqual([2354, 4949, 777])
+    expect(payload.payments[0]).toMatchObject({
+      order_id: '111-7199840-3145824',
+      payment_date: 'Dec 20, 2026',
+    })
+  })
+
   test('reports what it saw when no frame looks like the payments table', async ({ page }) => {
     await page.route('https://widgets.example.test/**', (route) =>
       route.fulfill({ contentType: 'text/html', body: '<p>widget</p>' }),

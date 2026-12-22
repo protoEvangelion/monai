@@ -152,6 +152,11 @@
   };
 
   const AMOUNT_RE = /[-+]?\$[\d,]+\.\d{2}/;
+  const PAYMENT_DATE_RE = /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}, \d{4}\b/;
+  // Amazon order numbers are 3-7-7 (111-7199840-3145824) or the digital D01 form.
+  // Anchoring the groups matters: the row text runs straight into the amount
+  // ("...3145824-$23.54"), so a loose [A-Za-z0-9-]+ swallows the trailing dash.
+  const ORDER_ID_TEXT_RE = /Order\s*#\s*([A-Z0-9]{3}-[A-Z0-9]{7}-[A-Z0-9]{7})/i;
 
   /* Walk up from the order link until an ancestor looks like a single payment
    * row: it has an amount and is still small. Requiring "Order #" was too
@@ -166,12 +171,35 @@
     return "";
   };
 
+  /* The 2026 wallet app renders each payment as a React Native Web anchor whose
+   * href is just "#", so there is no orderID link to follow: the order number
+   * lives in the row's text ("Order #111-7199840-3145824"). Every row also
+   * carries data-testid="transaction-link". */
+  const transactionTestIdRows = () => {
+    const rows = [];
+    for (const doc of readableDocuments().documents) {
+      for (const node of doc.querySelectorAll('[data-testid="transaction-link"]')) {
+        const text = (node.textContent ?? "").replace(/\s+/g, " ").trim();
+        if (!text || text.length > 600) continue;
+        const orderId = text.match(ORDER_ID_TEXT_RE)?.[1];
+        const amountMatch = text.match(AMOUNT_RE);
+        if (!orderId || !amountMatch) continue;
+        rows.push({ orderId, text, amountMatch });
+      }
+    }
+    return rows;
+  };
+
   const firstOrderKey = () => {
     const link = orderLinks()[0];
-    if (!link) return null;
-    const orderId = orderIdFromHref(link.href);
-    const amount = rowTextFor(link).match(AMOUNT_RE)?.[0] || "";
-    return `${orderId}:${parseAmountCents(amount)}`;
+    if (link) {
+      const orderId = orderIdFromHref(link.href);
+      const amount = rowTextFor(link).match(AMOUNT_RE)?.[0] || "";
+      return `${orderId}:${parseAmountCents(amount)}`;
+    }
+    const row = transactionTestIdRows()[0];
+    if (!row) return null;
+    return `${row.orderId}:${parseAmountCents(row.amountMatch[0])}`;
   };
 
   const parsePaymentsFromDom = () => {
@@ -195,10 +223,21 @@
         order_id: orderId,
         href: link.href,
         amount_cents: amountCents,
-        payment_date:
-          text.match(
-            /\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}, \d{4}\b/,
-          )?.[0] || null,
+        payment_date: text.match(PAYMENT_DATE_RE)?.[0] || null,
+      });
+    }
+
+    for (const row of transactionTestIdRows()) {
+      const amountCents = parseAmountCents(row.amountMatch[0]);
+      const key = `${row.orderId}:${amountCents}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      rows.push({
+        order_id: row.orderId,
+        href: `https://www.amazon.com/gp/css/order-details?orderID=${row.orderId}`,
+        amount_cents: amountCents,
+        payment_date: row.text.match(PAYMENT_DATE_RE)?.[0] || null,
       });
     }
 
@@ -349,7 +388,7 @@
           ),
         );
         if (control) control.click();
-        else window.scrollTo(0, document.body.scrollHeight);
+        else scrollForMore();
         await sleep(2500);
         if (captured.length === before) break;
         say(`reading more payments… ${captured.length} extra page(s)`);
@@ -431,19 +470,26 @@
     return null;
   };
 
-  /* Some layouts load the next batch on scroll instead of a control. */
+  /* Some layouts load the next batch on scroll instead of a control. The wallet
+   * app keeps the list in its own overflow container rather than the window, so
+   * scrolling the window does nothing there — scroll every container that
+   * actually overflows. */
   const scrollForMore = () => {
-    try {
-      window.scrollTo(0, document.body.scrollHeight);
-    } catch {
-      /* ignore */
-    }
     for (const doc of readableDocuments().documents) {
-      if (doc === document) continue;
+      const view = doc.defaultView;
       try {
-        doc.defaultView?.scrollTo(0, doc.body.scrollHeight);
+        if (doc === document) window.scrollTo(0, doc.body?.scrollHeight ?? 0);
+        else view?.scrollTo(0, doc.body?.scrollHeight ?? 0);
       } catch {
         /* ignore */
+      }
+      const elements = [...doc.querySelectorAll("div, main, section, ul, ol")];
+      for (const el of elements) {
+        if (el.scrollHeight <= el.clientHeight + 24) continue;
+        const overflow = view ? view.getComputedStyle(el).overflowY : "";
+        if (!/auto|scroll|overlay/i.test(overflow)) continue;
+        el.scrollTop = el.scrollHeight;
+        el.dispatchEvent(new Event("scroll", { bubbles: false }));
       }
     }
   };
@@ -577,6 +623,35 @@
         }
         say(`${payments.length} payments collected`);
       }
+
+      /* The wallet app renders loaded rows into the DOM as well. Merge them:
+       * a fetch whose body shape changed (or a scroll that loaded rows without a
+       * recognizable JSON list) still shows up here. */
+      const knownDom = new Set(
+        payments.map((payment) => `${payment.order_id}:${payment.amount_cents}`),
+      );
+      const mergeDomRows = () => {
+        const before = payments.length;
+        for (const row of parsePaymentsFromDom()) {
+          const key = `${row.order_id}:${row.amount_cents}`;
+          if (knownDom.has(key)) continue;
+          knownDom.add(key);
+          payments.push(row);
+          if (uniqueOrderCount(payments) >= MAX_UNIQUE_ORDERS) break;
+        }
+        return payments.length - before;
+      };
+      mergeDomRows();
+
+      // Row count is the progress signal here, not captured responses.
+      let idleRounds = 0;
+      while (uniqueOrderCount(payments) < MAX_UNIQUE_ORDERS && idleRounds < 2) {
+        scrollForMore();
+        await sleep(1500);
+        if (mergeDomRows() === 0) idleRounds += 1;
+        else idleRounds = 0;
+        say(`${payments.length} payments collected`);
+      }
     }
 
     const seen = new Set();
@@ -641,8 +716,12 @@
 
     const orders = [];
     const seenOrders = new Set();
-    const toFetch = payments.slice(0, 60).filter((payment) => {
+    // One order fetch per unique order, up to the same 200-order ceiling the
+    // pagination uses. Capping this lower silently dropped notes for every
+    // payment past the cap even though their amounts had been collected.
+    const toFetch = payments.filter((payment) => {
       if (seenOrders.has(payment.order_id)) return false;
+      if (seenOrders.size >= MAX_UNIQUE_ORDERS) return false;
       seenOrders.add(payment.order_id);
       return true;
     });
