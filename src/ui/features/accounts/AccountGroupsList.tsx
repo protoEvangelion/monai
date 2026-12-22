@@ -46,13 +46,25 @@ export function AccountGroupsList({
                     {group.config.icon}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-semibold">{account.name}</div>
-                    <div className="text-xs text-default-400">
-                      {account.plaidAccountId
-                        ? `${account.type} · history retained`
-                        : account.type === "real_estate"
-                          ? "Manual home estimate"
-                          : `${account.type} · manual`}
+                    <div className="flex min-w-0 items-baseline gap-2">
+                      <span className="truncate text-sm font-semibold">{account.name}</span>
+                      {account.mask ? (
+                        <span className="shrink-0 font-mono text-xs text-default-400">
+                          ****{account.mask}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="truncate text-xs text-default-400">
+                      {[
+                        account.institutionName,
+                        account.plaidAccountId
+                          ? `${account.type} · history retained`
+                          : account.type === "real_estate"
+                            ? "Manual home estimate"
+                            : `${account.type} · manual`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </div>
                   </div>
                   <div className="w-28 text-right text-sm font-bold">

@@ -26,7 +26,21 @@ export function AccountDetailPanel({
       {selectedAccount ? (
         <div className="flex h-full flex-col">
           <div className="flex h-14 items-center justify-between border-b border-divider/60 px-5">
-            <h2 className="truncate text-sm font-bold">{selectedAccount.name}</h2>
+            <div className="min-w-0">
+              <h2 className="truncate text-sm font-bold">
+                {selectedAccount.name}
+                {selectedAccount.mask ? (
+                  <span className="ml-2 font-mono text-xs font-normal text-default-400">
+                    ****{selectedAccount.mask}
+                  </span>
+                ) : null}
+              </h2>
+              {selectedAccount.institutionName ? (
+                <div className="truncate text-xs text-default-400">
+                  {selectedAccount.institutionName}
+                </div>
+              ) : null}
+            </div>
             <div className="flex items-center gap-3 text-default-400">
               <button
                 type="button"

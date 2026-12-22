@@ -21,13 +21,25 @@ async function getUserAccounts(db: typeof import("../db").db, userId: string) {
     with: { accounts: { with: { historicalBalances: true } } },
   });
 
-  const plaidAccounts = items.flatMap((item) => item.accounts);
+  // Carry the institution down from the Plaid item so the UI can label each
+  // account with the bank it came from.
+  const plaidAccounts = items.flatMap((item) =>
+    item.accounts.map((account) => ({
+      ...account,
+      institutionName: item.institutionName as string | null,
+    })),
+  );
   const manualAccounts = await db.query.accounts.findMany({
     where: and(eq(accounts.userId, userId), isNull(accounts.plaidItemId)),
     with: { historicalBalances: true },
   });
 
-  return [...plaidAccounts, ...manualAccounts];
+  const manualWithInstitution = manualAccounts.map((account) => ({
+    ...account,
+    institutionName: null as string | null,
+  }));
+
+  return [...plaidAccounts, ...manualWithInstitution];
 }
 
 export const getAccounts = createServerFn().handler(async () => {
