@@ -47,6 +47,26 @@ test.describe('amazon import', () => {
     await expect(page).not.toHaveURL(/#/)
   })
 
+  test('explains when Amazon order pages yielded no notes', async ({ page }) => {
+    const payload = {
+      ...PAYLOAD,
+      orders: [{ order_id: '123-4567890-1234567', order_date: null, suggestedNote: null }],
+      orderDiagnostics: {
+        fetched: 0,
+        withNote: 0,
+        failed: 1,
+        samples: [],
+        errors: ['123-4567890-1234567: Sign-in page while fetching order details'],
+      },
+    }
+    await page.goto(`/amazon-import#${toBase64Url(payload)}`)
+
+    await expect(
+      page.getByText("Amazon's order pages could not be loaded, so no notes could be built."),
+    ).toBeVisible()
+    await expect(page.getByText('123-4567890-1234567: Sign-in page')).toBeVisible()
+  })
+
   test('reports a malformed payload instead of crashing', async ({ page }) => {
     await page.goto('/amazon-import#not-valid-base64!!')
     await expect(page.getByText(/did not contain a readable scrape payload/i)).toBeVisible()

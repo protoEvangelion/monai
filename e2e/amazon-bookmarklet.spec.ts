@@ -34,6 +34,7 @@ async function readPayload(page: Page) {
       withNote: number
       failed: number
       samples: { order_id: string; product_links: number; html_length: number }[]
+      errors?: string[]
     }
   }
 }
@@ -355,6 +356,50 @@ test.describe('amazon bookmarklet', () => {
       order_id: '111-7199840-3145824',
       payment_date: 'Dec 20, 2026',
     })
+  })
+
+  test('falls back to the rendered order page when the fetched HTML has no titles', async ({
+    page,
+  }) => {
+    await routeSink(page)
+    // /gp/css/order-details now 301s to a client-rendered page. The fetched body
+    // can be a shell; the hidden frame loads the same URL and gets the rendered DOM.
+    await page.route('**/gp/css/order-details**', (route) => {
+      const fetched = route.request().resourceType() === 'fetch'
+      return route.fulfill({
+        contentType: 'text/html',
+        body: fetched
+          ? '<title>Your Orders</title><div id="root"></div>'
+          : '<title>Your Orders</title><p>Order placed November 20, 2026</p><a href="/gp/product/B0TEST?th=1">Rendered Widget</a>',
+      })
+    })
+    await page.route('**/fixture/order-shell.html', (route) =>
+      route.fulfill({ contentType: 'text/html', body: PAYMENTS_TABLE }),
+    )
+    await page.goto('/fixture/order-shell.html')
+    await injectBookmarklet(page)
+
+    const payload = await readPayload(page)
+    expect(payload.orders.every((order) => order.suggestedNote === 'Amazon: Rendered Widget (ordered Nov 20)')).toBe(
+      true,
+    )
+    expect(payload.orderDiagnostics).toMatchObject({ fetched: 2, withNote: 2, failed: 0 })
+  })
+
+  test('records why order pages failed when every fetch errors', async ({ page }) => {
+    await routeSink(page)
+    await page.route('**/gp/css/order-details**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<title>Amazon Sign-In</title>' }),
+    )
+    await page.route('**/fixture/order-fail.html', (route) =>
+      route.fulfill({ contentType: 'text/html', body: PAYMENTS_TABLE }),
+    )
+    await page.goto('/fixture/order-fail.html')
+    await injectBookmarklet(page)
+
+    const payload = await readPayload(page)
+    expect(payload.orderDiagnostics).toMatchObject({ fetched: 0, withNote: 0, failed: 2 })
+    expect(payload.orderDiagnostics?.errors?.[0]).toContain('Sign-in page while fetching order details')
   })
 
   test('reports what it saw when no frame looks like the payments table', async ({ page }) => {

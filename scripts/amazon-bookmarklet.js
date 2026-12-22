@@ -523,35 +523,104 @@
     const res = await fetch(url, { credentials: "include", redirect: "follow" });
     const html = await res.text();
     if (
+      /\/ap\/signin/i.test(res.url || "") ||
       html.includes("Sign in or create account") ||
       html.includes("authportal-main-section") ||
       /<title[^>]*>\s*Amazon Sign-In/i.test(html)
     ) {
-      throw new Error("Sign-in page while fetching order details.");
+      throw new Error(
+        `Sign-in page while fetching order details (${String(res.url || url).slice(0, 140)})`,
+      );
     }
     return html;
   };
 
+  const ORDER_DATE_RE = /(?:Order placed|Ordered on)\s+([A-Za-z]+ \d{1,2}, \d{4})/i;
+  const DIGITAL_HINT_RE =
+    /Ad[- ]free for Prime\s*Video|Kindle|Prime Video Channels|Prime membership|Audible/i;
+
+  const pushTitle = (titles, raw) => {
+    const title = stripTags(raw);
+    if (!title || title.length < 4) return;
+    if (/^amazon visa$/i.test(title) || /^tnf on prime$/i.test(title)) return;
+    if (!titles.includes(title)) titles.push(title);
+  };
+
   const parseOrderDetails = (html, orderId) => {
     const text = stripTags(html);
-    const orderDate = text.match(/Order placed\s+([A-Za-z]+ \d{1,2}, \d{4})/i)?.[1] || null;
+    const orderDate = text.match(ORDER_DATE_RE)?.[1] || null;
     const titles = [];
     for (const re of [
       /<a[^>]+href="[^"]*(?:ppx_hzod_title_dt_b_fed_asin_title|ppx_yo_dt_b_asin_title)[^"]*"[^>]*>([\s\S]*?)<\/a>/gi,
-      /<a[^>]+href="[^"]*\/gp\/product\/[^"]*"[^>]*>([\s\S]{8,400}?)<\/a>/gi,
+      /<a[^>]+href="[^"]*(?:\/gp\/product\/|\/dp\/)[^"]*"[^>]*>([\s\S]{8,400}?)<\/a>/gi,
       /<img[^>]+alt="([^"]+)"[^>]*>/gi,
     ]) {
       let match;
-      while ((match = re.exec(html))) {
-        const title = stripTags(match[1]);
-        if (title && !titles.includes(title)) titles.push(title);
-      }
+      while ((match = re.exec(html))) pushTitle(titles, match[1]);
     }
-    const digitalHint =
-      text.match(
-        /Ad[- ]free for Prime\s*Video|Kindle|Prime Video Channels|Prime membership|Audible/i,
-      )?.[0] || null;
+    const digitalHint = text.match(DIGITAL_HINT_RE)?.[0] || null;
     return { order_id: orderId, order_date: orderDate, titles, digital_hint: digitalHint };
+  };
+
+  const TITLE_LINK_SELECTOR = 'a[href*="/gp/product/"], a[href*="/dp/"], a[href*="ppx_"]';
+
+  const titlesFromDocument = (doc) => {
+    const titles = [];
+    for (const anchor of doc.querySelectorAll(TITLE_LINK_SELECTOR)) {
+      pushTitle(titles, anchor.textContent || anchor.getAttribute("aria-label") || "");
+    }
+    for (const img of doc.querySelectorAll(`${TITLE_LINK_SELECTOR} img[alt], img[alt]`)) {
+      const link = img.closest('a[href*="/gp/product/"], a[href*="/dp/"]');
+      if (link) pushTitle(titles, img.getAttribute("alt") || "");
+    }
+    return titles;
+  };
+
+  /* /gp/css/order-details now 301s to /your-orders/order-details, a client-rendered
+   * app. The fetched HTML can be a shell with no item titles in it, so when the
+   * markup yields nothing, load the same URL in a hidden same-origin frame, let
+   * it render, and read the live DOM instead. */
+  const ORDER_RENDER_WAIT_MS = 9000;
+
+  const parseOrderViaFrame = async (url, orderId) => {
+    const frame = document.createElement("iframe");
+    frame.setAttribute("aria-hidden", "true");
+    frame.style.cssText =
+      "position:fixed;left:-10000px;top:0;width:1100px;height:900px;opacity:0;pointer-events:none";
+    const loaded = new Promise((resolve) => {
+      frame.addEventListener("load", () => resolve(true), { once: true });
+      setTimeout(() => resolve(false), ORDER_RENDER_WAIT_MS);
+    });
+    frame.src = url;
+    document.body.appendChild(frame);
+    try {
+      await loaded;
+      const deadline = Date.now() + ORDER_RENDER_WAIT_MS;
+      let titles = [];
+      let text = "";
+      while (Date.now() < deadline) {
+        let doc = null;
+        try {
+          doc = frame.contentDocument;
+        } catch {
+          doc = null;
+        }
+        if (doc?.body) {
+          titles = titlesFromDocument(doc);
+          text = doc.body.innerText || "";
+          if (titles.length > 0 || DIGITAL_HINT_RE.test(text)) break;
+        }
+        await sleep(300);
+      }
+      return {
+        order_id: orderId,
+        order_date: text.match(ORDER_DATE_RE)?.[1] || null,
+        titles,
+        digital_hint: text.match(DIGITAL_HINT_RE)?.[0] || null,
+      };
+    } finally {
+      frame.remove();
+    }
   };
 
   const buildNote = (order) => {
@@ -730,7 +799,7 @@
      * do, the report needs to say what Amazon served instead of "nothing
      * matched" — otherwise a markup change is indistinguishable from a bad
      * date. */
-    const orderDiagnostics = { fetched: 0, withNote: 0, failed: 0, samples: [] };
+    const orderDiagnostics = { fetched: 0, withNote: 0, failed: 0, samples: [], errors: [] };
 
     for (const [index, payment] of toFetch.entries()) {
       say(`order ${index + 1}/${toFetch.length}…`);
@@ -738,7 +807,24 @@
       try {
         const html = await fetchOrderHtml(payment.href);
         orderDiagnostics.fetched += 1;
-        const order = parseOrderDetails(html, payment.order_id);
+        let order = parseOrderDetails(html, payment.order_id);
+
+        if (order.titles.length === 0) {
+          try {
+            const rendered = await parseOrderViaFrame(payment.href, payment.order_id);
+            if (rendered.titles.length > 0 || rendered.digital_hint) {
+              order = {
+                order_id: payment.order_id,
+                order_date: order.order_date || rendered.order_date,
+                titles: rendered.titles,
+                digital_hint: order.digital_hint || rendered.digital_hint,
+              };
+            }
+          } catch {
+            /* keep whatever the fetched HTML gave us */
+          }
+        }
+
         const suggestedNote = buildNote(order);
         if (suggestedNote) orderDiagnostics.withNote += 1;
         else if (orderDiagnostics.samples.length < 3)
@@ -759,6 +845,9 @@
         });
       } catch (error) {
         orderDiagnostics.failed += 1;
+        if (orderDiagnostics.errors.length < 3) {
+          orderDiagnostics.errors.push(`${payment.order_id}: ${String(error)}`.slice(0, 200));
+        }
         orders.push({ order_id: payment.order_id, error: String(error) });
       }
     }

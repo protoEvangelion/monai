@@ -43,6 +43,7 @@ type OrderDiagnostics = {
     product_links: number;
     ppx_links: string[];
   }>;
+  errors?: string[];
 };
 
 type ImportState =
@@ -176,17 +177,37 @@ function Report({
         ))}
       </dl>
 
-      {orderDiagnostics && orderDiagnostics.fetched > 0 && orderDiagnostics.withNote === 0 ? (
+      {orderDiagnostics &&
+      orderDiagnostics.withNote === 0 &&
+      orderDiagnostics.fetched + orderDiagnostics.failed > 0 ? (
         <div className="rounded-xl border border-warning/50 bg-warning-soft px-4 py-3 text-sm">
           <p className="font-semibold">
-            Amazon&apos;s order pages returned no item titles, so no notes could be built.
+            {orderDiagnostics.fetched === 0
+              ? "Amazon's order pages could not be loaded, so no notes could be built."
+              : "Amazon's order pages returned no item titles, so no notes could be built."}
           </p>
           <p className="mt-1 text-muted-foreground">
-            {orderDiagnostics.failed > 0
-              ? `${orderDiagnostics.failed} of ${orderDiagnostics.fetched + orderDiagnostics.failed} order pages failed to load. `
-              : null}
+            {
+              [
+                orderDiagnostics.fetched > 0
+                  ? `${orderDiagnostics.fetched} order pages loaded`
+                  : null,
+                orderDiagnostics.failed > 0
+                  ? `${orderDiagnostics.failed} failed`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(", ") + ". "
+            }
             Re-drag the bookmarklet from this page after an update, then run it again.
           </p>
+          {orderDiagnostics.errors && orderDiagnostics.errors.length > 0 ? (
+            <ul className="mt-2 flex flex-col gap-1 text-xs text-muted-foreground">
+              {orderDiagnostics.errors.map((error) => (
+                <li key={error}>{error}</li>
+              ))}
+            </ul>
+          ) : null}
           {orderDiagnostics.samples.length > 0 ? (
             <ul className="mt-2 flex flex-col gap-1 text-xs text-muted-foreground">
               {orderDiagnostics.samples.map((sample) => (
