@@ -12,7 +12,11 @@ import {
   deleteLocalItemData,
 } from "./plaid.utils";
 import { AI_CATEGORIZE_MAX_TRANSACTIONS, applyRulesForItem } from "./categorize.fns";
-import { isIncomingSyncDuplicate, withoutRemovedTransactions } from "./transactions.dedupe";
+import {
+  isIncomingSyncDuplicate,
+  utcDayMs,
+  withoutRemovedTransactions,
+} from "./transactions.dedupe";
 
 const SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
 export { AI_CATEGORIZE_MAX_TRANSACTIONS };
@@ -121,10 +125,20 @@ function filterDuplicateIncomingTransactions(
       vendor,
     };
 
-    const match = existingRows.find(
+    const matches = existingRows.filter(
       (existing) =>
         !existing.claimed && isIncomingSyncDuplicate(existing, candidate, options),
     );
+    // A full replay can match several stored rows (e.g. identical charges);
+    // pair with the closest date so originals keep their own twin.
+    const match = options.strict && matches.length > 1
+      ? matches.reduce((best, current) =>
+          Math.abs(utcDayMs(current.date) - utcDayMs(candidate.date)) <
+          Math.abs(utcDayMs(best.date) - utcDayMs(candidate.date))
+            ? current
+            : best,
+        )
+      : matches[0];
     if (match) {
       match.claimed = true;
       if (

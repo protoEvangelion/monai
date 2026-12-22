@@ -73,6 +73,27 @@ describe("full replay (re-link) dedupe", () => {
       isIncomingSyncDuplicate(stored, { ...replayed, amount: 18.93 }, { strict: true }),
     ).toBe(false);
   });
+
+  test("strict mode matches replay copies that drifted to the authorized date", () => {
+    // Re-linked items report the authorized date, up to ~4 days earlier than
+    // the posted date the original Item stored.
+    const drifted = { ...replayed, date: new Date("2024-05-28T00:00:00Z") };
+    expect(isIncomingSyncDuplicate(stored, drifted)).toBe(false);
+    expect(isIncomingSyncDuplicate(stored, drifted, { strict: true })).toBe(true);
+  });
+
+  test("strict mode ignores a different account and far-away dates", () => {
+    expect(
+      isIncomingSyncDuplicate(stored, { ...replayed, accountId: 77 }, { strict: true }),
+    ).toBe(false);
+    expect(
+      isIncomingSyncDuplicate(
+        stored,
+        { ...replayed, date: new Date("2024-06-20T00:00:00Z") },
+        { strict: true },
+      ),
+    ).toBe(false);
+  });
 });
 
 describe("dedupe snapshot after a removal", () => {

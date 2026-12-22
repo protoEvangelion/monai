@@ -79,16 +79,21 @@ export function isNearDuplicateTransaction(
   return vendorsMatch(left.vendor, right.vendor);
 }
 
+export const STRICT_REPLAY_DAY_WINDOW = 5;
+
 /**
  * Incoming sync duplicate check.
  * - ±1 day + same vendor/amount → duplicate (pending vs posted date drift / reconnect)
  * - same day + same vendor/amount → duplicate only across different accounts
  *   (same-account same-day doubles can be legitimate)
  *
- * `strict: true` drops the same-account/same-day exemption. Use it when the
- * whole history is being replayed (no cursor): Plaid re-issues transaction ids
- * on a fresh Item, so every historical row arrives again as an "added" row
- * that must pair 1:1 with the stored original instead of being inserted twice.
+ * `strict: true` drops the same-account/same-day exemption and widens the date
+ * window. Use it when the whole history is being replayed (no cursor): Plaid
+ * re-issues transaction ids on a fresh Item, so every historical row arrives
+ * again as an "added" row that must pair 1:1 with the stored original instead
+ * of being inserted twice. Re-linked items also report the authorized date
+ * where the old Item reported the posted date, so replay copies land up to ~4
+ * days earlier than their original.
  */
 export function isIncomingSyncDuplicate(
   existing: {
@@ -109,10 +114,15 @@ export function isIncomingSyncDuplicate(
   if (!vendorsMatch(existing.vendor, incoming.vendor)) return false;
   const dayDiff =
     Math.abs(utcDayMs(existing.date) - utcDayMs(incoming.date)) / 86_400_000;
-  if (dayDiff > 1) return false;
-  if (dayDiff === 0 && existing.accountId === incoming.accountId && !options.strict) {
-    return false;
+  if (options.strict) {
+    if (dayDiff > STRICT_REPLAY_DAY_WINDOW) return false;
+    if (incoming.accountId != null && existing.accountId !== incoming.accountId) {
+      return false;
+    }
+    return true;
   }
+  if (dayDiff > 1) return false;
+  if (dayDiff === 0 && existing.accountId === incoming.accountId) return false;
   return true;
 }
 
