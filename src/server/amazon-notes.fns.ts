@@ -138,6 +138,50 @@ export const reconcileAmazonNotes = createServerFn().handler(async (ctx) => {
 
   const { updates, skipped } = matchAmazonNotes(targeted, scrape);
 
+  // One line per import so a run can be diagnosed from runtime logs without
+  // asking the user to transcribe the report. Contains no titles or amounts.
+  const skipReasons = skipped.reduce<Record<string, number>>((acc, skip) => {
+    const key = skip.reason.replace(/-?\d+/g, "N");
+    acc[key] = (acc[key] ?? 0) + 1;
+    return acc;
+  }, {});
+  const rawScrape = JSON.parse(typeof input.scrapeJson === "string" ? input.scrapeJson : "{}") as {
+    orderDiagnostics?: {
+      fetched?: number;
+      withNote?: number;
+      failed?: number;
+      errors?: string[];
+      samples?: Array<{
+        order_id?: string;
+        page_title?: string;
+        html_length?: number;
+        product_links?: number;
+        ppx_links?: string[];
+      }>;
+    };
+    orders?: Array<{ order_id?: string; suggestedNote?: string | null; error?: string }>;
+  };
+  console.log(
+    "[amazon-import] " +
+      JSON.stringify({
+        payments: scrape.payments.length,
+        datedPayments: scrape.payments.filter((payment) => payment.payment_date).length,
+        orders: scrape.orders.length,
+        withNote: scrape.orders.filter((order) => order.suggestedNote).length,
+        worklist: worklist.length,
+        targeted: targeted.length,
+        matched: updates.length,
+        skipped: skipped.length,
+        skipReasons,
+        firstSkip: skipped[0]?.reason ?? null,
+        diagnostics: rawScrape.orderDiagnostics ?? null,
+        orderErrors: (rawScrape.orders ?? [])
+          .filter((order) => order.error)
+          .slice(0, 2)
+          .map((order) => String(order.error).slice(0, 160)),
+      }),
+  );
+
   let updatedCount = 0;
   if (!input.dryRun && updates.length > 0) {
     const { db } = await import("../db");
