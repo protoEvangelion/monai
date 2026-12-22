@@ -123,21 +123,24 @@ export const exchangePublicToken = createServerFn().handler(async (ctx) => {
     });
     if (!existing || existing.userId !== userId) throw new Error("Connection not found");
 
+    // Update mode re-authenticates the SAME Plaid Item: the saved cursor is
+    // still valid and Plaid will deliver anything missed while the login was
+    // broken as normal `added` rows. Only a brand-new Item (new item_id) gets
+    // a cursor reset — its transaction ids are re-issued, so the old cursor
+    // is meaningless and the history has to be replayed and reconciled.
+    const itemChanged = existing.itemId !== item_id;
     await db
       .update(plaidItems)
       .set({
         itemId: item_id,
         accessToken: access_token,
         institutionName: institutionName ?? existing.institutionName,
-        // Reset the cursor so the next sync backfills anything missed while
-        // the login was broken.
-        cursor: null,
-        lastSyncedAt: null,
+        ...(itemChanged ? { cursor: null, lastSyncedAt: null } : {}),
       })
       .where(eq(plaidItems.id, existing.id));
 
     await seedAccounts(access_token, existing.id);
-    await syncTransactions(access_token, existing.id, userId, false, false);
+    await syncTransactions(access_token, existing.id, userId, itemChanged, false);
     await syncInvestmentsHoldingsSafe(access_token, existing.id);
     console.log(`[connect] repaired item ${existing.id}`);
     return { itemId: existing.id, repaired: true };

@@ -49,6 +49,7 @@ function plaidTransactionId(value: any) {
 }
 
 type ExistingDedupeRow = {
+  id: number;
   accountId: number;
   amount: number;
   date: Date;
@@ -63,6 +64,7 @@ async function loadExistingDedupeRows(
   _excludeAccountIds: number[],
 ) {
   const rows = await db.all<{
+    id: number;
     account_id: number;
     amount: number;
     date: number | Date;
@@ -70,8 +72,9 @@ async function loadExistingDedupeRows(
     name: string | null;
     plaid_transaction_id: string | null;
   }>(sql`
-    select t.account_id as account_id, t.merchant_name as merchant_name, t.name as name,
-      t.amount as amount, t.date as date, t.plaid_transaction_id as plaid_transaction_id
+    select t.id as id, t.account_id as account_id, t.merchant_name as merchant_name,
+      t.name as name, t.amount as amount, t.date as date,
+      t.plaid_transaction_id as plaid_transaction_id
     from transactions t
     join accounts a on a.id = t.account_id
     left join plaid_items p on p.id = a.plaid_item_id
@@ -82,6 +85,7 @@ async function loadExistingDedupeRows(
     const date =
       row.date instanceof Date ? row.date : new Date(Number(row.date) * 1000);
     return {
+      id: row.id,
       accountId: row.account_id,
       amount: row.amount,
       date,
@@ -92,12 +96,20 @@ async function loadExistingDedupeRows(
   });
 }
 
-/** Drop incoming txs that already exist for this user (keep categorized originals). */
+/**
+ * Drop incoming txs that already exist for this user (keep categorized
+ * originals). In strict mode (full history replay) a same-day same-account
+ * match also counts, and the stored row adopts the incoming Plaid id so the
+ * next sync (and any `modified` message) updates the original instead of
+ * inserting a second copy.
+ */
 function filterDuplicateIncomingTransactions(
   existingRows: ExistingDedupeRow[],
   incoming: Array<{ accountId: number; tx: any }>,
+  options: { strict?: boolean } = {},
 ) {
   const kept: Array<{ accountId: number; tx: any }> = [];
+  const rekeyed: Array<{ rowId: number; tx: any }> = [];
   let skipped = 0;
 
   for (const row of incoming) {
@@ -110,15 +122,26 @@ function filterDuplicateIncomingTransactions(
     };
 
     const match = existingRows.find(
-      (existing) => !existing.claimed && isIncomingSyncDuplicate(existing, candidate),
+      (existing) =>
+        !existing.claimed && isIncomingSyncDuplicate(existing, candidate, options),
     );
     if (match) {
       match.claimed = true;
+      if (
+        options.strict &&
+        match.plaidTransactionId &&
+        match.plaidTransactionId !== row.tx.transaction_id
+      ) {
+        match.plaidTransactionId = row.tx.transaction_id;
+        rekeyed.push({ rowId: match.id, tx: row.tx });
+      }
       skipped += 1;
       continue;
     }
 
-    // Also claim against already-kept incoming (±1 day reconnect pairs in same batch).
+    // Also claim against already-kept incoming (±1 day reconnect pairs in same
+    // batch). Never strict: two identical same-day charges in one batch are two
+    // real purchases.
     const batchMatch = kept.find((prior) =>
       isIncomingSyncDuplicate(
         {
@@ -136,14 +159,9 @@ function filterDuplicateIncomingTransactions(
     }
 
     kept.push(row);
-    existingRows.push({
-      ...candidate,
-      plaidTransactionId: row.tx.transaction_id ?? null,
-      claimed: true,
-    });
   }
 
-  return { kept, skipped };
+  return { kept, skipped, rekeyed };
 }
 
 /** Delete Plaid rows by transaction id, along with any split legs hanging off them. */
@@ -220,6 +238,11 @@ export async function syncTransactions(
   // sequence when data changes underneath it; restarting from here is safe
   // because every page is applied idempotently (upsert on plaidTransactionId).
   const restartCursor = cursor;
+  // No saved cursor means Plaid is about to replay the whole history. After a
+  // re-link Plaid re-issues transaction ids, so every historical row comes
+  // back as an "added" row and must be matched strictly (same account, same
+  // day included) against what we already store.
+  const fullReplay = !cursor;
   let paginationRestarts = 0;
   let hasMore = true;
   let addedCount = 0;
@@ -298,9 +321,10 @@ export async function syncTransactions(
           accountId: accountMap.get(tx.account_id)!,
           tx,
         }));
-      const { kept, skipped } = filterDuplicateIncomingTransactions(
+      const { kept, skipped, rekeyed } = filterDuplicateIncomingTransactions(
         existingDedupeRows,
         incoming,
+        { strict: fullReplay },
       );
       skippedDuplicateCount += skipped;
 
@@ -314,6 +338,17 @@ export async function syncTransactions(
             set: values,
           });
       };
+
+      // Adopt Plaid's new id on the stored original before inserting anything,
+      // so category/note/review state survives the re-link.
+      await Promise.all(
+        rekeyed.map(({ rowId, tx }) =>
+          db
+            .update(transactions)
+            .set({ plaidTransactionId: tx.transaction_id })
+            .where(eq(transactions.id, rowId)),
+        ),
+      );
 
       const inserted = await Promise.all(
         kept.map(({ accountId, tx }) => upsertPosted(accountId, tx)),

@@ -46,6 +46,35 @@ describe("pending transactions are never stored", () => {
   });
 });
 
+describe("full replay (re-link) dedupe", () => {
+  const stored = {
+    accountId: 76,
+    amount: 17.93,
+    date: new Date("2024-06-01T00:00:00Z"),
+    vendor: "Kroger",
+  };
+  const replayed = {
+    accountId: 76,
+    amount: 17.93,
+    date: new Date("2024-06-01T00:00:00Z"),
+    vendor: "Kroger",
+  };
+
+  test("incremental sync keeps same-account same-day doubles", () => {
+    expect(isIncomingSyncDuplicate(stored, replayed)).toBe(false);
+  });
+
+  test("strict mode matches the stored original on the same account and day", () => {
+    expect(isIncomingSyncDuplicate(stored, replayed, { strict: true })).toBe(true);
+  });
+
+  test("strict mode still allows a different amount", () => {
+    expect(
+      isIncomingSyncDuplicate(stored, { ...replayed, amount: 18.93 }, { strict: true }),
+    ).toBe(false);
+  });
+});
+
 describe("dedupe snapshot after a removal", () => {
   const pendingTwin = {
     accountId: 76,

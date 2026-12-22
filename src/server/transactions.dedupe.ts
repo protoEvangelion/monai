@@ -84,6 +84,11 @@ export function isNearDuplicateTransaction(
  * - ±1 day + same vendor/amount → duplicate (pending vs posted date drift / reconnect)
  * - same day + same vendor/amount → duplicate only across different accounts
  *   (same-account same-day doubles can be legitimate)
+ *
+ * `strict: true` drops the same-account/same-day exemption. Use it when the
+ * whole history is being replayed (no cursor): Plaid re-issues transaction ids
+ * on a fresh Item, so every historical row arrives again as an "added" row
+ * that must pair 1:1 with the stored original instead of being inserted twice.
  */
 export function isIncomingSyncDuplicate(
   existing: {
@@ -98,13 +103,16 @@ export function isIncomingSyncDuplicate(
     date: Date | string | number;
     vendor: string;
   },
+  options: { strict?: boolean } = {},
 ) {
   if (amountCents(existing.amount) !== amountCents(incoming.amount)) return false;
   if (!vendorsMatch(existing.vendor, incoming.vendor)) return false;
   const dayDiff =
     Math.abs(utcDayMs(existing.date) - utcDayMs(incoming.date)) / 86_400_000;
   if (dayDiff > 1) return false;
-  if (dayDiff === 0 && existing.accountId === incoming.accountId) return false;
+  if (dayDiff === 0 && existing.accountId === incoming.accountId && !options.strict) {
+    return false;
+  }
   return true;
 }
 
