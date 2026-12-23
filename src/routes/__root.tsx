@@ -7,9 +7,10 @@ import {
   createRootRoute,
   useLocation,
   useRouter,
+  useRouterState,
 } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useDOMTheme, useResolvedTheme } from "../ui/hooks/useTheme";
 import { AppHeader } from "../ui/layout/AppHeader";
 import { AppSidebar, type SidebarAccount } from "../ui/layout/AppSidebar";
@@ -23,6 +24,7 @@ import { SPLASH_SCREENS } from "../lib/splash-screens.generated";
 import { registerServiceWorker, applyPlatformChrome } from "../lib/pwa";
 import { THEME_INIT_SCRIPT } from "../lib/themeInit";
 import { InstallAppPrompt } from "../ui/shared/InstallAppPrompt";
+import { BootSplash, BOOT_SPLASH_CSS } from "../ui/layout/BootSplash";
 import { AppSettingsModal } from "../ui/features/settings/AppSettingsModal";
 
 import appCss from "../styles.css?url";
@@ -102,12 +104,48 @@ function RootDocument({ children }: { children: React.ReactNode }) {
   const [mounted, setMounted] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarAccounts, setSidebarAccounts] = useState<SidebarAccount[]>([]);
+  // The splash is server-rendered, so it is on screen before React loads. It
+  // stays until the app is genuinely ready, then fades out and unmounts.
+  const [splashPhase, setSplashPhase] = useState<"in" | "out" | "done">("in");
+  // Flipped by AppReadySignal once Clerk has loaded and the router is idle.
+  // Without this the splash lifted while Clerk was still resolving, so the
+  // sign-in card flashed and the shell rendered with empty (grey) content.
+  const [appReady, setAppReady] = useState(false);
+  const readyPhase = appReady && mounted;
+  const markAppReady = useCallback(() => setAppReady(true), []);
 
   useEffect(() => {
     setMounted(true);
     applyPlatformChrome();
     registerServiceWorker();
   }, []);
+
+  useEffect(() => {
+    if (!readyPhase) return;
+    // Two frames: one for React's commit, one for the browser to paint it.
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() => setSplashPhase("out"));
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [readyPhase]);
+
+  // Hard cap: whatever is still pending (a hanging request, a blocked CDN),
+  // the splash must never trap the user. Keyed on mount so it can't be reset.
+  useEffect(() => {
+    const timer = setTimeout(() => setAppReady(true), 4000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (splashPhase !== "out") return;
+    // Matches the .42s fade in BOOT_SPLASH_CSS, with slack for slow devices.
+    const timer = setTimeout(() => setSplashPhase("done"), 520);
+    return () => clearTimeout(timer);
+  }, [splashPhase]);
 
   useEffect(() => {
     setSidebarOpen(false);
@@ -152,11 +190,15 @@ function RootDocument({ children }: { children: React.ReactNode }) {
     <html lang="en">
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        {/* Inline so the splash paints without waiting on the CSS bundle. */}
+        <style dangerouslySetInnerHTML={{ __html: BOOT_SPLASH_CSS }} />
         <HeadContent />
       </head>
       <body className="bg-page font-sans text-foreground antialiased selection:bg-primary/30">
+        {splashPhase === "done" ? null : <BootSplash phase={splashPhase} />}
         <TanstackQueryProvider>
           <ClerkProvider>
+            <AppReadySignal isAuthPage={isAuthPage} onReady={markAppReady} />
             <MantineAppProvider>
             <PlaidLinkProvider>
             <LoginSyncEffect isAuthPage={isAuthPage} />
@@ -277,6 +319,45 @@ function TanStackDevtoolsHost() {
       ]}
     />
   );
+}
+
+/**
+ * Tells the boot splash when the app is actually presentable.
+ *
+ * Two things are still in flight after React hydrates: Clerk's client script
+ * (`isLoaded`, which decides whether the shell is even the right screen) and
+ * the router (a redirect or a fresh route means loaders are still running, so
+ * the shell would render its empty state). Only the combination is "ready".
+ */
+function AppReadySignal({
+  isAuthPage,
+  onReady,
+}: {
+  isAuthPage: boolean;
+  onReady: () => void;
+}) {
+  const { isLoaded, isSignedIn } = useAuth();
+  const routeBusy = useRouterState({
+    select: (state) => state.isLoading || state.status === "pending",
+  });
+  // Signed in but still on /sign-in: Clerk is about to bounce us to the app.
+  // Lifting the splash here would flash the sign-in card first.
+  const bouncing = isAuthPage && isSignedIn === true;
+
+  useEffect(() => {
+    if (routeBusy || bouncing) return;
+    if (isLoaded) {
+      onReady();
+      return;
+    }
+    // Clerk's SDK is the one external dependency here. If it is slow or
+    // blocked (tests, offline cache, a privacy blocker) do not hold the app
+    // hostage: the shell does not need Clerk to render.
+    const timer = setTimeout(onReady, 1500);
+    return () => clearTimeout(timer);
+  }, [isLoaded, routeBusy, bouncing, onReady]);
+
+  return null;
 }
 
 function LoginSyncEffect({ isAuthPage }: { isAuthPage: boolean }) {
