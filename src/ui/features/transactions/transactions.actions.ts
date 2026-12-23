@@ -49,13 +49,12 @@ export function useTransactionReviewActions({
       resetSelection();
       await router.invalidate();
     } catch (error) {
+      optimistic?.rollback(ids);
       showToast({
         title: "Couldn't update review state",
         description: getErrorMessage(error),
         tone: "danger",
       });
-    } finally {
-      optimistic?.clear(ids);
     }
   };
 
@@ -154,14 +153,12 @@ export function useTransactionReviewActions({
       await (updateTransactionsCategory as any)({ data: { ids, categoryId } });
       await router.invalidate();
     } catch (error) {
-      // Dropping the overlay is the rollback; say why it happened.
+      optimistic?.rollback(ids);
       showToast({
         title: "Couldn't update categories",
         description: getErrorMessage(error),
         tone: "danger",
       });
-    } finally {
-      optimistic?.clear(ids);
     }
   };
 
@@ -183,13 +180,12 @@ export function useTransactionReviewActions({
       await (setTransactionsType as any)({ data: { ids, transactionType } });
       await router.invalidate();
     } catch (error) {
+      optimistic?.rollback(ids);
       showToast({
         title: "Couldn't update transaction type",
         description: getErrorMessage(error),
         tone: "danger",
       });
-    } finally {
-      optimistic?.clear(ids);
     }
   };
 
@@ -206,13 +202,12 @@ export function useTransactionReviewActions({
       resetSelection();
       await router.invalidate();
     } catch (error) {
+      optimistic?.rollback(ids);
       showToast({
         title: "Couldn't update the date",
         description: getErrorMessage(error),
         tone: "danger",
       });
-    } finally {
-      optimistic?.clear(ids);
     }
   };
 

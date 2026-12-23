@@ -559,13 +559,13 @@ export function ReviewTable({
       await fn();
       onCategoryRefresh?.();
     } catch (error) {
+      optimisticTransactions.rollback(ids);
       showToast({
         title: "Couldn't update transactions",
         description: getErrorMessage(error),
         tone: "danger",
       });
     } finally {
-      optimisticTransactions.clear(ids);
       setCategorySaving(false);
     }
   };

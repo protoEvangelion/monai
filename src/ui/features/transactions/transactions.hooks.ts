@@ -208,9 +208,39 @@ export type TransactionPatch = Partial<
 export type OptimisticTransactions = {
   apply: (ids: number[], patch: TransactionPatch) => void;
   applyCategory: (ids: number[], categoryId: number | null) => void;
-  clear: (ids: number[]) => void;
+  /** Drop overlays immediately. Only for rolling back a failed write. */
+  rollback: (ids: number[]) => void;
   rows: Tx[];
 };
+
+function optimisticValueEqual(key: string, a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  // Dates survive JSON serialization as strings, so compare instants, not types.
+  if (key === "date" || a instanceof Date || b instanceof Date) {
+    const aTime = a instanceof Date ? a.getTime() : typeof a === "string" ? new Date(a).getTime() : NaN;
+    const bTime = b instanceof Date ? b.getTime() : typeof b === "string" ? new Date(b).getTime() : NaN;
+    if (!Number.isNaN(aTime) && !Number.isNaN(bTime)) return aTime === bTime;
+  }
+  if (a && b && typeof a === "object" && typeof b === "object") {
+    const aRecord = a as Record<string, unknown>;
+    const bRecord = b as Record<string, unknown>;
+    const keys = new Set([...Object.keys(aRecord), ...Object.keys(bRecord)]);
+    for (const key of keys) {
+      if (!optimisticValueEqual(key, aRecord[key], bRecord[key])) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+/** Keys the server has not caught up to yet. Null means fully converged. */
+function remainingPatch(row: Tx, patch: TransactionPatch): TransactionPatch | null {
+  const remaining: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(patch)) {
+    if (!optimisticValueEqual(key, row[key as keyof Tx], value)) remaining[key] = value;
+  }
+  return Object.keys(remaining).length ? (remaining as TransactionPatch) : null;
+}
 
 /**
  * Optimistic row state.
@@ -220,9 +250,14 @@ export type OptimisticTransactions = {
  * a dropped click. Instead, the handler applies the patch it expects the server
  * to produce, and the loader's answer replaces it afterwards.
  *
- * The contract: `apply` before the request, `clear` in a `finally`. Clearing on
- * failure is the rollback - there is nothing else to undo, because the overlay
- * is only ever a render-time view of the rows.
+ * The contract: `apply` before the request, `rollback` when the request fails.
+ * On success the overlay is NOT cleared eagerly: an awaited
+ * `router.invalidate()` can resolve a tick before React commits the new loader
+ * rows, and dropping the patch there made the row flash back to the old value
+ * (reviewed row reappearing, then vanishing again). Instead each patch is
+ * released only once the incoming row actually carries the patched value, or
+ * once the row is gone from the loader data entirely (a reviewed row dropped by
+ * the review queue).
  */
 export function useOptimisticTransactions({
   categories,
@@ -261,7 +296,7 @@ export function useOptimisticTransactions({
     [apply, categories],
   );
 
-  const clear = useCallback((ids: number[]) => {
+  const rollback = useCallback((ids: number[]) => {
     setOverrides((current) => {
       if (!ids.some((id) => id in current)) return current;
       const next = { ...current };
@@ -270,12 +305,43 @@ export function useOptimisticTransactions({
     });
   }, []);
 
+  // Release converged patches once the loader data reflects them. This runs
+  // after render so the pruned keys never cause an intermediate visible state.
+  useEffect(() => {
+    setOverrides((current) => {
+      const entryIds = Object.keys(current);
+      if (!entryIds.length) return current;
+      const rowsById = new Map(transactions.map((tx) => [tx.id, tx]));
+      let changed = false;
+      const next: Record<number, TransactionPatch> = {};
+      for (const entryId of entryIds) {
+        const id = Number(entryId);
+        const row = rowsById.get(id);
+        const patch = current[id];
+        // Row disappeared from the source list (e.g. it left the review
+        // queue) - the patch has nothing left to do.
+        if (!row) {
+          changed = true;
+          continue;
+        }
+        const remaining = remainingPatch(row, patch);
+        if (!remaining) {
+          changed = true;
+          continue;
+        }
+        if (Object.keys(remaining).length !== Object.keys(patch).length) changed = true;
+        next[id] = remaining;
+      }
+      return changed ? next : current;
+    });
+  }, [transactions]);
+
   const rows = useMemo(
     () => transactions.map((tx) => (overrides[tx.id] ? { ...tx, ...overrides[tx.id] } : tx)),
     [overrides, transactions],
   );
 
-  return { apply, applyCategory, clear, rows };
+  return { apply, applyCategory, rollback, rows };
 }
 
 export function useTransactionActionSelection({
@@ -382,13 +448,12 @@ export function useTransactionCategoryActions({
       });
       await router.invalidate();
     } catch (error) {
+      optimistic?.rollback([txId]);
       showToast({
         title: "Couldn't update category",
         description: getErrorMessage(error),
         tone: "danger",
       });
-    } finally {
-      optimistic?.clear([txId]);
     }
   };
 
@@ -407,13 +472,12 @@ export function useTransactionCategoryActions({
       });
       await router.invalidate();
     } catch (error) {
+      optimistic?.rollback([txId]);
       showToast({
         title: "Couldn't update transaction type",
         description: getErrorMessage(error),
         tone: "danger",
       });
-    } finally {
-      optimistic?.clear([txId]);
     }
   };
 
