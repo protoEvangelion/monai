@@ -7,6 +7,7 @@ import { initialHash } from "../lib/initialHash";
 import {
   amazonScrapeCutoff,
   reconcileAmazonNotes,
+  reportAmazonBookmarkletIssue,
   type AmazonReconcileResult,
 } from "../server/amazon-notes.fns";
 
@@ -24,6 +25,7 @@ import {
 
 const authStateFn = createServerFn().handler(async () => {
   const { userId } = await requireAllowedSession();
+  console.log("[amazon-import] page opened");
   return { userId };
 });
 
@@ -86,6 +88,7 @@ function errorMessage(error: unknown) {
 
 export function AmazonImportRoute() {
   const reconcile = useServerFn(reconcileAmazonNotes);
+  const reportIssue = useServerFn(reportAmazonBookmarkletIssue);
   const [state, setState] = useState<ImportState>({ kind: "idle" });
   const [isSetup, setIsSetup] = useState(false);
 
@@ -108,6 +111,29 @@ export function AmazonImportRoute() {
 
     // Drop the hash so a refresh cannot replay the same import.
     window.history.replaceState(null, "", window.location.pathname);
+
+    // The bookmarklet hands this over when it stops on amazon.com instead of
+    // finishing a scrape. Show why, and record it server-side.
+    let payloadKind: string | undefined;
+    let payloadReason: string | undefined;
+    try {
+      const parsed = JSON.parse(scrapeJson) as { kind?: string; reason?: string };
+      payloadKind = parsed.kind;
+      payloadReason = parsed.reason;
+    } catch {
+      payloadKind = undefined;
+    }
+    if (payloadKind === "diagnostics") {
+      void (reportIssue as unknown as (input: { data: { payload: unknown } }) => Promise<unknown>)({
+        data: { payload: JSON.parse(scrapeJson) },
+      }).catch(() => undefined);
+      setState({
+        kind: "error",
+        message: `The bookmarklet stopped before finishing: ${payloadReason || "no reason recorded"}`,
+      });
+      return;
+    }
+
     const orderDiagnostics = readOrderDiagnostics(scrapeJson);
     setState({ kind: "running" });
 
@@ -123,7 +149,7 @@ export function AmazonImportRoute() {
         setState({ kind: "error", message: errorMessage(error) });
       }
     })();
-  }, [reconcile]);
+  }, [reconcile, reportIssue]);
 
   if (isSetup) return <Setup />;
 

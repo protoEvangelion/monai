@@ -617,7 +617,7 @@
    * app. The fetched HTML can be a shell with no item titles in it, so when the
    * markup yields nothing, load the same URL in a hidden same-origin frame, let
    * it render, and read the live DOM instead. */
-  const ORDER_RENDER_WAIT_MS = 9000;
+  const ORDER_RENDER_WAIT_MS = 5000;
 
   const parseOrderViaFrame = async (url, orderId) => {
     const frame = document.createElement("iframe");
@@ -849,6 +849,10 @@
      * matched" — otherwise a markup change is indistinguishable from a bad
      * date. */
     const orderDiagnostics = { fetched: 0, withNote: 0, failed: 0, samples: [], errors: [] };
+    // If rendering in a frame does not surface titles either, do not pay the
+    // wait for every remaining order — a run over 200 orders would take half an
+    // hour. Three misses and the fallback is off, with the reason recorded.
+    let frameMisses = 0;
 
     for (const [index, payment] of toFetch.entries()) {
       say(`order ${index + 1}/${toFetch.length}…`);
@@ -858,7 +862,7 @@
         orderDiagnostics.fetched += 1;
         let order = parseOrderDetails(html, payment.order_id);
 
-        if (order.titles.length === 0) {
+        if (order.titles.length === 0 && frameMisses < 3) {
           try {
             const rendered = await parseOrderViaFrame(payment.href, payment.order_id);
             if (rendered.titles.length > 0 || rendered.digital_hint) {
@@ -868,8 +872,12 @@
                 titles: rendered.titles,
                 digital_hint: order.digital_hint || rendered.digital_hint,
               };
+              frameMisses = 0;
+            } else {
+              frameMisses += 1;
             }
           } catch {
+            frameMisses += 1;
             /* keep whatever the fetched HTML gave us */
           }
         }
@@ -918,6 +926,18 @@
     say(`sending ${payments.length} payments to Monai…`);
     handOff(payload);
   } catch (error) {
-    fail(String(error && error.message ? error.message : error));
+    const message = String(error && error.message ? error.message : error);
+    fail(message);
+    // A failure that stays on amazon.com is invisible from Monai: no page load,
+    // no log, no report. Send what the page looked like so the report can say
+    // where the run stopped.
+    try {
+      const diagnostics = collectDiagnostics(`exception: ${message}`);
+      diagnostics.bookmarkletOrigin = MONAI_ORIGIN;
+      diagnostics.stopBefore = STOP_BEFORE;
+      handOff(diagnostics);
+    } catch {
+      /* keep the badge on the Amazon page */
+    }
   }
 })();

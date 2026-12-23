@@ -117,6 +117,22 @@ export const amazonScrapeCutoff = createServerFn().handler(async () => {
 });
 
 /**
+ * Records a bookmarklet run that stopped on amazon.com. Without this the only
+ * trace of a failed run is the badge on the Amazon tab, which nothing on
+ * Monai's side can see.
+ */
+export const reportAmazonBookmarkletIssue = createServerFn().handler(async (ctx) => {
+  const { userId } = await getAuthOrDevAuth();
+  if (!userId) throw new Error("Unauthorized");
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const input = ((ctx as any)?.data ?? {}) as { payload?: unknown };
+  console.log(
+    "[amazon-import] bookmarklet stopped " + JSON.stringify(input.payload ?? null).slice(0, 4000),
+  );
+  return { ok: true };
+});
+
+/**
  * Match pasted Amazon payment history against Monai charges and (optionally)
  * write the purchase notes. Replaces the old fire-and-forget agent spawn: the
  * request runs to completion and returns a full report the UI can render.
@@ -127,6 +143,10 @@ export const reconcileAmazonNotes = createServerFn().handler(async (ctx) => {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const input = ((ctx as any)?.data ?? {}) as Partial<ReconcileInput>;
+  console.log(
+    "[amazon-import] reconcile called bytes=" +
+      (typeof input.scrapeJson === "string" ? input.scrapeJson.length : -1),
+  );
   const scrape = parseAmazonScrape(input.scrapeJson);
   const targets = parseTargets(input.targets);
 

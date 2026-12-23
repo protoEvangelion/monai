@@ -70,6 +70,27 @@ test.describe('amazon import', () => {
     await expect(page.getByText('123-4567890-1234567: Sign-in page')).toBeVisible()
   })
 
+  test('shows why the bookmarklet stopped when it hands over diagnostics', async ({ page }) => {
+    const diagnostics = {
+      kind: 'diagnostics',
+      reason: 'exception: Timed out waiting for the next payments page.',
+      url: 'https://www.amazon.com/cpe/yourpayments/transactions',
+      title: 'Your Payments',
+      textLength: 100,
+      frames: [],
+      links: [],
+      headings: [],
+      excerpt: 'Your Wallet',
+    }
+    await page.goto(`/amazon-import#${toBase64Url(diagnostics)}`)
+
+    await expect(
+      page.getByText(
+        'The bookmarklet stopped before finishing: exception: Timed out waiting for the next payments page.',
+      ),
+    ).toBeVisible()
+  })
+
   test('reports a malformed payload instead of crashing', async ({ page }) => {
     await page.goto('/amazon-import#not-valid-base64!!')
     await expect(page.getByText(/did not contain a readable scrape payload/i)).toBeVisible()
