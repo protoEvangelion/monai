@@ -27,6 +27,10 @@
   /* Bank rows can post a few days after Amazon's charge date (the matcher
    * allows 3), so keep scraping a little past the cutoff to be safe. */
   const STOP_SLACK_DAYS = 4;
+  /* Stamped into the badge so a screenshot shows which build is running: a
+   * bookmark dragged before a fix keeps the old script, and without this the
+   * only way to tell was to guess from behaviour. */
+  const BUILD = "20261223";
   const MAX_UNIQUE_ORDERS = 200;
   const DELAY_MS = 400;
   const PAGE_WAIT_MS = 12000;
@@ -73,10 +77,10 @@
     "font:600 12px/1.5 ui-sans-serif,system-ui,sans-serif",
     "box-shadow:0 12px 32px rgba(0,0,0,.35)",
   ].join(";");
-  badge.textContent = "Monai: starting…";
+  badge.textContent = `Monai ${BUILD}: starting…`;
   document.body.appendChild(badge);
   const say = (text, link) => {
-    badge.textContent = `Monai: ${text}`;
+    badge.textContent = `Monai ${BUILD}: ${text}`;
     if (link) {
       const anchor = document.createElement("a");
       anchor.href = link;
@@ -89,7 +93,7 @@
 
   const fail = (message) => {
     badge.style.background = "#7f1d1d";
-    badge.textContent = `Monai: ${message}`;
+    badge.textContent = `Monai ${BUILD}: ${message}`;
     console.error("[monai-amazon]", message);
   };
 
