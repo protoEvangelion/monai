@@ -259,6 +259,16 @@ function remainingPatch(row: Tx, patch: TransactionPatch): TransactionPatch | nu
  * once the row is gone from the loader data entirely (a reviewed row dropped by
  * the review queue).
  */
+type OverrideEntry = {
+  patch: TransactionPatch;
+  /** When the row stopped appearing in loader data, for stale-response safety. */
+  missingSince: number | null;
+};
+
+/** Keep a patch for a row that left the list this long, in case a slower
+ *  pre-mutation response re-adds the stale row. */
+const MISSING_ROW_GRACE_MS = 15_000;
+
 export function useOptimisticTransactions({
   categories,
   transactions,
@@ -266,13 +276,18 @@ export function useOptimisticTransactions({
   categories: CategoryGroup[];
   transactions: Tx[];
 }): OptimisticTransactions {
-  const [overrides, setOverrides] = useState<Record<number, TransactionPatch>>({});
+  const [overrides, setOverrides] = useState<Record<number, OverrideEntry>>({});
 
   const apply = useCallback((ids: number[], patch: TransactionPatch) => {
     if (!ids.length) return;
     setOverrides((current) => {
       const next = { ...current };
-      for (const id of ids) next[id] = { ...current[id], ...patch };
+      for (const id of ids) {
+        next[id] = {
+          patch: { ...current[id]?.patch, ...patch },
+          missingSince: null,
+        };
+      }
       return next;
     });
   }, []);
@@ -312,32 +327,49 @@ export function useOptimisticTransactions({
       const entryIds = Object.keys(current);
       if (!entryIds.length) return current;
       const rowsById = new Map(transactions.map((tx) => [tx.id, tx]));
+      const now = Date.now();
       let changed = false;
-      const next: Record<number, TransactionPatch> = {};
+      const next: Record<number, OverrideEntry> = {};
       for (const entryId of entryIds) {
         const id = Number(entryId);
+        const entry = current[id];
         const row = rowsById.get(id);
-        const patch = current[id];
-        // Row disappeared from the source list (e.g. it left the review
-        // queue) - the patch has nothing left to do.
         if (!row) {
-          changed = true;
+          // Row left the source list (e.g. it was reviewed out of the queue).
+          // Hold the patch briefly so a late, pre-mutation loader response
+          // cannot resurrect the row; then drop it.
+          const missingSince = entry.missingSince ?? now;
+          if (now - missingSince >= MISSING_ROW_GRACE_MS) {
+            changed = true;
+            continue;
+          }
+          if (missingSince !== entry.missingSince) changed = true;
+          next[id] = { patch: entry.patch, missingSince };
           continue;
         }
-        const remaining = remainingPatch(row, patch);
+        const remaining = remainingPatch(row, entry.patch);
         if (!remaining) {
           changed = true;
           continue;
         }
-        if (Object.keys(remaining).length !== Object.keys(patch).length) changed = true;
-        next[id] = remaining;
+        if (
+          Object.keys(remaining).length !== Object.keys(entry.patch).length ||
+          entry.missingSince !== null
+        ) {
+          changed = true;
+        }
+        next[id] = { patch: remaining, missingSince: null };
       }
       return changed ? next : current;
     });
   }, [transactions]);
 
   const rows = useMemo(
-    () => transactions.map((tx) => (overrides[tx.id] ? { ...tx, ...overrides[tx.id] } : tx)),
+    () =>
+      transactions.map((tx) => {
+        const entry = overrides[tx.id];
+        return entry ? { ...tx, ...entry.patch } : tx;
+      }),
     [overrides, transactions],
   );
 
