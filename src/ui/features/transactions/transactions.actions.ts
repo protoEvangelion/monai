@@ -96,7 +96,7 @@ export function useTransactionReviewActions({
       title: `Categorized ${result.updatedCount} transactions`,
       description:
         (result.skippedCount ?? 0) > 0
-          ? `${result.skippedCount} skipped (already noted, rule-matched, or not an expense).`
+          ? `${result.skippedCount} skipped (not an expense).`
           : result.provider === "vercel-ai-gateway"
             ? "Used Vercel AI Gateway."
             : "Used the pi CLI on this machine.",

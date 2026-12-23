@@ -1,21 +1,19 @@
 import { Tooltip } from "@mantine/core";
 import { Loader2Icon, SparklesIcon } from "lucide-react";
 import { useMemo, useState } from "react";
-import { isCatchAllCategory } from "../../../lib/categorize.shared";
 import { useTransactionReviewActions } from "./transactions.actions";
 import type { Tx } from "./transactions.types";
 
-function isUncategorizedReviewTx(tx: Tx) {
+/** Every unreviewed expense in view. Notes and existing categories do not make a
+ * row ineligible: the categorizer only runs when the button is clicked, and then
+ * it should re-categorize whatever was sent. */
+function isReviewTx(tx: Tx) {
   if (tx.isReviewed) return false;
   if (tx.transactionType !== "regular") return false;
-  // Already annotated (by you or the Amazon matcher) — don't overwrite it.
-  if (tx.note?.trim()) return false;
-  if (tx.categoryId == null) return true;
-  return tx.category?.name ? isCatchAllCategory(tx.category.name) : false;
+  return true;
 }
 
-const TOOLTIP =
-  "Categorize every unreviewed, uncategorized transaction currently loaded (rows with a note are skipped)";
+const TOOLTIP = "Categorize every unreviewed transaction currently loaded";
 
 /** Renders in the MRT top toolbar (same row as Show/Hide filters). */
 export function DashboardAiCategorizeButton({ transactions }: { transactions: Tx[] }) {
@@ -23,7 +21,7 @@ export function DashboardAiCategorizeButton({ transactions }: { transactions: Tx
   const [, setSelectAllPages] = useState(false);
 
   const aiEligibleIds = useMemo(
-    () => transactions.filter(isUncategorizedReviewTx).map((tx) => tx.id),
+    () => transactions.filter(isReviewTx).map((tx) => tx.id),
     [transactions],
   );
 

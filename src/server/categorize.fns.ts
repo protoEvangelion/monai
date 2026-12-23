@@ -177,6 +177,10 @@ export async function prepareAICategorizationForUser(
     throw new Error("No categories available for AI categorization.");
   }
 
+  // An explicit id list means the user sent those rows: categorize all of them,
+  // whatever their note or existing category says. Rules and the note/category
+  // filter only apply when the scope is picked automatically.
+  const explicitSelection = Array.isArray(data.ids) && data.ids.length > 0;
   const selectedSet = new Set(uniqueSelectedIds);
   const payloadTransactions: Array<{
     id: number;
@@ -189,11 +193,13 @@ export async function prepareAICategorizationForUser(
     const accountIds = item.accounts.map((a) => a.id);
     if (!accountIds.length) continue;
 
-    const { applyCategorizationRules } = await import("./rules.fns");
-    await applyCategorizationRules(userId, {
-      accountIds,
-      transactionIds: uniqueSelectedIds,
-    });
+    if (!explicitSelection) {
+      const { applyCategorizationRules } = await import("./rules.fns");
+      await applyCategorizationRules(userId, {
+        accountIds,
+        transactionIds: uniqueSelectedIds,
+      });
+    }
 
     const itemTransactions = await db.query.transactions.findMany({
       where: inArray(transactions.accountId, accountIds),
@@ -202,17 +208,8 @@ export async function prepareAICategorizationForUser(
 
     for (const tx of itemTransactions) {
       if (!selectedSet.has(tx.id)) continue;
-      if (tx.ruleId != null) continue;
+      if (!explicitSelection && tx.ruleId != null) continue;
       if (tx.transactionType !== "regular") continue;
-      // A note explains the purchase (Amazon's matcher writes one for every
-      // order it recognises); it is not a category. Only leave a noted row
-      // alone when it also already has a real category, which is what
-      // "handled" actually looks like. Noted-but-uncategorized rows are the
-      // main thing this prompt is good at.
-      if (tx.note?.trim() && tx.categoryId != null) {
-        const categoryName = tx.category?.name ?? "";
-        if (!isCatchAllCategory(categoryName)) continue;
-      }
       payloadTransactions.push({
         id: tx.id,
         merchantName: tx.merchantName,
@@ -440,7 +437,7 @@ async function allowLongCategorizeRequest(seconds: number) {
  * the real reason was that every row already had a category or a note. */
 function emptyBatchReason(skipped: number) {
   if (skipped <= 0) return "No transactions were selected.";
-  return `${skipped} row${skipped === 1 ? "" : "s"} skipped: already categorized with a note, matched by a rule, or not an expense.`;
+  return `${skipped} row${skipped === 1 ? "" : "s"} skipped: not an expense (transfer or income).`;
 }
 
 type CategorizeRequestData = {
