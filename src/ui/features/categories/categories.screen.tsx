@@ -9,8 +9,8 @@ import {
   DropdownTrigger,
 } from "@heroui/react";
 import { useRouter } from "@tanstack/react-router";
-import { CirclePlusIcon, PieChartIcon, PlusIcon } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { CirclePlusIcon, GripVerticalIcon, PieChartIcon, PlusIcon } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { getMonthlyBudgets, updateExpectedIncome } from "../../../server/budget.fns";
 import { getCategories } from "../../../server/categories.fns";
 import { getTransactions } from "../../../server/transactions.fns";
@@ -21,6 +21,44 @@ import { CategoryTopCard } from "./CategoryTopCard";
 import { useCategoryModal } from "./categories.hooks";
 import { useCategoriesViewModel } from "./categories.view-model";
 import { useTimeTravel } from "../../hooks/useTimeTravel";
+
+const SPLIT_STORAGE_KEY = "monai:categories-split";
+const MIN_SPLIT = 0.35;
+const MAX_SPLIT = 0.78;
+const DEFAULT_SPLIT = 0.6;
+
+/**
+ * Width share of the left (table) column in the categories split view. The
+ * ratio is kept in localStorage so the layout the user dragged to survives a
+ * reload, and it only applies at `lg` and up (mobile stays stacked).
+ */
+function useCategorySplit() {
+  const [ratio, setRatio] = useState(DEFAULT_SPLIT);
+
+  useEffect(() => {
+    try {
+      const saved = Number(localStorage.getItem(SPLIT_STORAGE_KEY));
+      if (Number.isFinite(saved) && saved >= MIN_SPLIT && saved <= MAX_SPLIT) {
+        setRatio(saved);
+      }
+    } catch {
+      // Private mode / blocked storage: keep the default split.
+    }
+  }, []);
+
+  const saveRatio = useCallback(() => {
+    setRatio((current) => {
+      try {
+        localStorage.setItem(SPLIT_STORAGE_KEY, String(current));
+      } catch {
+        // Ignore: the in-memory layout still works for this session.
+      }
+      return current;
+    });
+  }, []);
+
+  return { ratio, setRatio, saveRatio };
+}
 
 type LoadedGroup = Awaited<ReturnType<typeof getCategories>>[number];
 type LoadedTransaction = Awaited<ReturnType<typeof getTransactions>>[number];
@@ -57,6 +95,64 @@ export function CategoriesScreen({
   const [incomeInput, setIncomeInput] = useState("");
   const [savingIncome, setSavingIncome] = useState(false);
   const detailRef = useRef<HTMLDivElement>(null);
+  const splitRef = useRef<HTMLDivElement>(null);
+  const splitDrag = useRef<{ startX: number; startRatio: number; width: number } | null>(null);
+  const { ratio: splitRatio, setRatio: setSplitRatio, saveRatio: saveSplitRatio } =
+    useCategorySplit();
+
+  const clampSplit = useCallback(
+    (value: number) => Math.min(MAX_SPLIT, Math.max(MIN_SPLIT, value)),
+    [],
+  );
+
+  const handleSplitPointerDown = useCallback(
+    (event: React.PointerEvent<HTMLButtonElement>) => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      const width = splitRef.current?.getBoundingClientRect().width ?? 0;
+      if (!width) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      splitDrag.current = { startX: event.clientX, startRatio: splitRatio, width };
+    },
+    [splitRatio],
+  );
+
+  const handleSplitPointerMove = useCallback(
+    (event: React.PointerEvent<HTMLButtonElement>) => {
+      const drag = splitDrag.current;
+      if (!drag) return;
+      const delta = ((event.clientX - drag.startX) / drag.width) * 100;
+      setSplitRatio(clampSplit(drag.startRatio + delta / 100));
+    },
+    [clampSplit, setSplitRatio],
+  );
+
+  const handleSplitPointerUp = useCallback(
+    (event: React.PointerEvent<HTMLButtonElement>) => {
+      if (!splitDrag.current) return;
+      splitDrag.current = null;
+      event.currentTarget.releasePointerCapture?.(event.pointerId);
+      saveSplitRatio();
+    },
+    [saveSplitRatio],
+  );
+
+  const handleSplitKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLButtonElement>) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      const step = event.key === "ArrowLeft" ? -0.03 : 0.03;
+      setSplitRatio((current) => {
+        const next = clampSplit(current + step);
+        try {
+          localStorage.setItem(SPLIT_STORAGE_KEY, String(next));
+        } catch {
+          // Storage blocked: the layout still updates for this session.
+        }
+        return next;
+      });
+    },
+    [clampSplit, saveSplitRatio, setSplitRatio],
+  );
 
   useEffect(() => {
     if (!vm.detailOpen) return;
@@ -163,11 +259,16 @@ export function CategoriesScreen({
           </CardContent>
         </Card>
       ) : (
-        <div className="flex min-h-[56vh] flex-col items-stretch gap-4 lg:flex-row">
+        <div
+          ref={splitRef}
+          className="flex min-h-[56vh] flex-col items-stretch gap-4 lg:flex-row"
+        >
           <div
-            className={["min-w-0 lg:basis-3/5", vm.detailOpen ? "hidden lg:block" : "block"].join(
-              " ",
-            )}
+            style={{ "--split": `${splitRatio * 100}%` } as CSSProperties}
+            className={[
+              "min-w-0 lg:shrink-0 lg:grow-0 lg:basis-[var(--split)]",
+              vm.detailOpen ? "hidden lg:block" : "block",
+            ].join(" ")}
           >
             <CategoryTable
               rows={vm.tableRows}
@@ -180,10 +281,32 @@ export function CategoriesScreen({
           <div
             ref={detailRef}
             className={[
-              "min-w-0 scroll-mt-2 lg:flex lg:basis-2/5",
+              "relative min-w-0 scroll-mt-2 lg:flex lg:flex-1",
               vm.detailOpen ? "block" : "hidden lg:block",
             ].join(" ")}
           >
+            {/*
+              Drag handle sits on the left border of the detail panel, in the
+              gap between the two columns, so it reads as a physical splitter.
+              Pointer events drive the width; arrow keys do the same for a11y.
+            */}
+            <button
+              type="button"
+              aria-label="Resize categories layout"
+              aria-orientation="vertical"
+              aria-valuemin={Math.round(MIN_SPLIT * 100)}
+              aria-valuemax={Math.round(MAX_SPLIT * 100)}
+              aria-valuenow={Math.round(splitRatio * 100)}
+              title="Drag to resize"
+              onPointerDown={handleSplitPointerDown}
+              onPointerMove={handleSplitPointerMove}
+              onPointerUp={handleSplitPointerUp}
+              onPointerCancel={handleSplitPointerUp}
+              onKeyDown={handleSplitKeyDown}
+              className="absolute -left-3 top-1/2 z-10 hidden h-16 w-5 -translate-y-1/2 cursor-col-resize touch-none items-center justify-center rounded-full border border-divider/70 bg-card/90 text-default-400 shadow-lg backdrop-blur transition-colors hover:border-primary/60 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary lg:flex"
+            >
+              <GripVerticalIcon size={14} aria-hidden="true" />
+            </button>
             <CategoryDetailPanel
               selected={vm.detailSelected}
               selectedGroups={groups}

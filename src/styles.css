@@ -276,5 +276,76 @@ html[data-ios-standalone="1"] .app-drawer {
  * the header.
  */
 html[data-ios-full-bleed="1"] .app-shell {
-  padding-top: max(env(safe-area-inset-top, 0px), 54px);
+  padding-top: calc(max(env(safe-area-inset-top, 0px), 54px) + 10px);
+}
+
+/*
+ * iPadOS paints a blurred system bar over the top of an installed PWA and
+ * under-reports the safe-area inset, so the header ended up tucked under that
+ * blur. 10px of extra breathing room drops it clear without a dead band.
+ */
+html[data-ios-standalone="1"] .app-shell {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 10px);
+}
+
+/*
+ * Compact route-transition loader: shown inside the page area while a route
+ * loader runs, instead of the full-screen boot splash.
+ */
+.route-loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 40vh;
+  width: 100%;
+}
+.route-loader-ring {
+  position: relative;
+  height: 44px;
+  width: 44px;
+  border-radius: 999px;
+  background: conic-gradient(from 0deg, transparent 0%, #818cf8 45%, #e9d5ff 70%, transparent 80%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  animation: route-loader-spin 0.9s linear infinite;
+}
+.route-loader-dot {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  height: 10px;
+  width: 10px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #6366f1, #a855f7);
+  box-shadow: 0 0 18px rgba(139, 92, 246, 0.8);
+}
+.route-loader-text {
+  font: 600 0.72rem/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: color-mix(in oklch, var(--foreground) 45%, transparent);
+  animation: route-loader-pulse 1.4s ease-in-out infinite;
+}
+@keyframes route-loader-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes route-loader-pulse {
+  0%, 100% {
+    opacity: 0.4;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .route-loader-ring {
+    animation-duration: 2.4s;
+  }
+  .route-loader-text {
+    animation: none;
+  }
 }

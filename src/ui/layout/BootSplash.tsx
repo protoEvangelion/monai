@@ -15,6 +15,8 @@
 export const BOOT_SPLASH_CSS = `
 html:has(.boot-splash){background:#0b0817}
 .boot-splash{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:calc(env(safe-area-inset-bottom,0px) + 12px);
   background:radial-gradient(120% 90% at 50% -10%,#211543 0%,#0f0b1e 55%,#08060f 100%);
   color:#f4f4f5;overflow:hidden;opacity:1;transition:opacity .42s ease,visibility .42s ease;
   -webkit-user-select:none;user-select:none}
@@ -36,8 +38,9 @@ html:has(.boot-splash){background:#0b0817}
   box-shadow:0 22px 48px -18px rgba(99,102,241,.95),inset 0 1px 0 rgba(255,255,255,.35);
   animation:bs-breathe 2.6s ease-in-out infinite}
 .bs-mark-tile svg{width:56px;height:56px;display:block}
-.bs-mark-tile polyline{fill:none;stroke:#fff;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round;
+.bs-mark-tile polyline,.bs-mark-tile path{fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;
   stroke-dasharray:52;stroke-dashoffset:52;animation:bs-draw 1.8s ease-in-out infinite}
+.bs-mark-tile circle{fill:#fff;opacity:0;animation:bs-spark 1.8s ease-in-out infinite}
 .bs-word{font:800 2.15rem/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;letter-spacing:-.04em;
   background:linear-gradient(100deg,#c7d2fe 0%,#ffffff 22%,#a855f7 46%,#6366f1 68%,#c7d2fe 100%);
   background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;
@@ -58,9 +61,11 @@ html:has(.boot-splash){background:#0b0817}
 @keyframes bs-shimmer{to{background-position:-250% 0}}
 @keyframes bs-sweep{0%{transform:translateX(-115%)}100%{transform:translateX(255%)}}
 @keyframes bs-pulse{0%,100%{opacity:.35}50%{opacity:.85}}
+@keyframes bs-spark{0%,40%{opacity:0;transform:scale(.4)}60%,100%{opacity:1;transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){
   .bs-glow,.bs-mark-ring,.bs-mark-tile,.bs-mark-tile polyline,.bs-word,.bs-grid{animation:none}
-  .bs-mark-tile polyline{stroke-dashoffset:0}
+  .bs-mark-tile polyline,.bs-mark-tile path{stroke-dashoffset:0}
+  .bs-mark-tile circle{opacity:1}
   .bs-bar span{animation-duration:2.4s}
   .boot-splash{transition:none}
 }
@@ -83,7 +88,9 @@ export function BootSplash({ phase }: { phase: "in" | "out" }) {
           <div className="bs-mark-ring" />
           <div className="bs-mark-tile">
             <svg viewBox="0 0 32 32">
-              <polyline points="7,23 7,10 16,19 25,10 25,23" />
+              <polyline points="6,23 12.5,15.5 18,20.5 25.5,9.5" />
+              <polyline points="20.9,10.6 25.5,9.5 24.4,14.1" />
+              <circle cx="7.4" cy="8.6" r="2" />
             </svg>
           </div>
         </div>
