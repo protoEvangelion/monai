@@ -100,6 +100,13 @@ export function AppHeader({
         >
           <MenuIcon size={18} />
         </Button>
+        <span
+          className="text-[11px] font-medium text-default-400 tabular-nums select-none"
+          title={`Build ${__BUILD_ID__}`}
+          aria-label={`Build ${__BUILD_ID__}`}
+        >
+          {__BUILD_ID__}
+        </span>
       </div>
 
       {/*

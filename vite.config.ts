@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { createLogger, defineConfig } from 'vite'
@@ -34,8 +35,17 @@ const logger = {
   },
 }
 
+const buildId = (() => {
+  try {
+    return execFileSync('git', ['rev-parse', '--short', 'HEAD']).toString().trim()
+  } catch {
+    return process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) || 'dev'
+  }
+})()
+
 const config = defineConfig({
   customLogger: logger,
+  define: { __BUILD_ID__: JSON.stringify(buildId) },
   server: { port: 3000 },
   resolve: { tsconfigPaths: true },
   plugins: [
