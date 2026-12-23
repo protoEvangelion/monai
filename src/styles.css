@@ -50,6 +50,29 @@
   overflow: auto;
 }
 
+/* Column resizing: the stock handle is a 4px bar, which is not hittable with a
+   finger. Give it a wider invisible hit area and keep the browser from
+   scrolling the table while a resize drag is in progress. */
+.mrt-table-paper .mrt-table-head-cell-resize-handle {
+  touch-action: none;
+}
+
+.mrt-table-paper .mrt-table-head-cell-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: -8px;
+  bottom: -8px;
+  left: -10px;
+  right: -10px;
+}
+
+@media (pointer: coarse) {
+  .mrt-table-paper .mrt-table-head-cell-resize-handle {
+    width: 6px;
+    opacity: 0.9;
+  }
+}
+
 .mrt-table-paper .mrt-bottom-toolbar {
   flex: 0 0 auto;
   z-index: 2;

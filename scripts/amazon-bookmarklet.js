@@ -709,9 +709,9 @@
       const ordered = Number.isNaN(parsed.getTime())
         ? order.order_date
         : parsed.toLocaleString("en-US", { month: "short", day: "numeric" });
-      return `Amazon: ${summary} (ordered ${ordered})`;
+      return `${summary} (ordered ${ordered})`;
     }
-    return `Amazon: ${summary}`;
+    return summary;
   };
 
   const toBase64Url = (text) => {

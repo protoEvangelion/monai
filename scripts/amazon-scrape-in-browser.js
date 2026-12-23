@@ -183,9 +183,9 @@
       const ordered = Number.isNaN(d.getTime())
         ? order.order_date
         : d.toLocaleString("en-US", { month: "short", day: "numeric" });
-      return `Amazon: ${summary} (ordered ${ordered})`;
+      return `${summary} (ordered ${ordered})`;
     }
-    return `Amazon: ${summary}`;
+    return summary;
   };
 
   const downloadJson = (json, filename) => {

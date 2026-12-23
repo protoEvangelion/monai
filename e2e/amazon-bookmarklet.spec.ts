@@ -190,7 +190,7 @@ test.describe('amazon bookmarklet', () => {
       amount_cents: 533,
       payment_date: 'Nov 20, 2026',
     })
-    expect(payload.orders[0]?.suggestedNote).toBe('Amazon: Test Item (ordered Nov 20)')
+    expect(payload.orders[0]?.suggestedNote).toBe('Test Item (ordered Nov 20)')
   })
 
   test('follows pagination and merges the extra pages', async ({ page }) => {
@@ -388,7 +388,7 @@ test.describe('amazon bookmarklet', () => {
     await injectBookmarklet(page)
 
     const payload = await readPayload(page)
-    expect(payload.orders.every((order) => order.suggestedNote === 'Amazon: Rendered Widget (ordered Nov 20)')).toBe(
+    expect(payload.orders.every((order) => order.suggestedNote === 'Rendered Widget (ordered Nov 20)')).toBe(
       true,
     )
     expect(payload.orderDiagnostics).toMatchObject({ fetched: 2, withNote: 2, failed: 0 })

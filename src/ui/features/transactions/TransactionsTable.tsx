@@ -364,7 +364,9 @@ export function ReviewTable({
     data: tableData,
     getRowId: (row) => String(row.id),
     enableColumnActions: false,
-    enableColumnResizing: false,
+    // On for touch too: the handle is widened in styles.css so a finger can hit it.
+    enableColumnResizing: true,
+    columnResizeMode: "onChange",
     // Ordering stays on for the column-settings modal, but the drag handle
     // renders as a "⋮⋮⋮" glyph jammed against the sort icon, so hide it.
     enableColumnDragging: false,

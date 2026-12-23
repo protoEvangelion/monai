@@ -160,7 +160,7 @@ The `AMAZON MKTPL*…` token on the bank charge is **not** Amazon's `orderID`; m
 
 ## Choose The Note And Category
 
-Prefer: `Amazon: <item summary> (ordered <Mon D>)`
+Prefer: `<item summary> (ordered <Mon D>)` — no `Amazon: ` prefix
 
 Use `suggestedNote` from scrape output when accurate (`buildNote` skips payment-method titles like "Amazon Visa", decodes `&amp;`, joins up to three item titles). Assign only existing **leaf** categories. Do not mark transactions reviewed.
 
@@ -188,7 +188,7 @@ Manual apply when needed:
 
 ```bash
 bun scripts/apply-amazon-notes.ts '[
-  {"transactionId":7349,"note":"Amazon: curtain rods (ordered Jun 25)","categoryId":11}
+  {"transactionId":7349,"note":"curtain rods (ordered Jun 25)","categoryId":11}
 ]'
 ```
 
