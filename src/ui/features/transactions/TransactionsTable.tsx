@@ -496,7 +496,7 @@ export function ReviewTable({
     positionToolbarAlertBanner: "none",
     renderTopToolbarCustomActions: () => (
       <div className="flex items-center gap-2">
-        <DashboardAiCategorizeButton transactions={transactions} />
+        <DashboardAiCategorizeButton transactions={visibleTransactions} />
         <DashboardAmazonNotesButton />
       </div>
     ),
