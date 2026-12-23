@@ -82,7 +82,13 @@ export function useTransactionReviewActions({
         Array.isArray(result?.skipReasons) && result.skipReasons.length
           ? result.skipReasons.slice(0, 3).join("; ")
           : "No matching categories were applied.";
-      showToast({ title: "Nothing was categorized", description: reason, tone: "danger" });
+      // Zero updates because every row was already handled is not an error.
+      const skipped = result?.skippedCount ?? 0;
+      showToast({
+        title: skipped > 0 ? "Nothing to categorize" : "Nothing was categorized",
+        description: reason,
+        tone: skipped > 0 ? "default" : "danger",
+      });
       return;
     }
 

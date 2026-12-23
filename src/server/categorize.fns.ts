@@ -134,9 +134,6 @@ async function resolveSelectedTransactionIds({
       uniqueSelectedIds = candidates
         .filter((tx) => (scope === "review" ? !tx.isReviewed : true))
         .filter((tx) => tx.transactionType === "regular")
-        // A note means a human (or the Amazon matcher) already annotated this
-        // row, so leave it alone rather than re-categorizing over their work.
-        .filter((tx) => !tx.note?.trim())
         .filter((tx) => !query || tx.merchantName.toLowerCase().includes(query))
         .filter(
           (tx) =>
@@ -207,8 +204,15 @@ export async function prepareAICategorizationForUser(
       if (!selectedSet.has(tx.id)) continue;
       if (tx.ruleId != null) continue;
       if (tx.transactionType !== "regular") continue;
-      // Skip anything already carrying a note: already-handled rows stay put.
-      if (tx.note?.trim()) continue;
+      // A note explains the purchase (Amazon's matcher writes one for every
+      // order it recognises); it is not a category. Only leave a noted row
+      // alone when it also already has a real category, which is what
+      // "handled" actually looks like. Noted-but-uncategorized rows are the
+      // main thing this prompt is good at.
+      if (tx.note?.trim() && tx.categoryId != null) {
+        const categoryName = tx.category?.name ?? "";
+        if (!isCatchAllCategory(categoryName)) continue;
+      }
       payloadTransactions.push({
         id: tx.id,
         merchantName: tx.merchantName,
@@ -432,6 +436,13 @@ async function allowLongCategorizeRequest(seconds: number) {
   }
 }
 
+/** Explained empty batch: "Nothing left after rules." was printed even when
+ * the real reason was that every row already had a category or a note. */
+function emptyBatchReason(skipped: number) {
+  if (skipped <= 0) return "No transactions were selected.";
+  return `${skipped} row${skipped === 1 ? "" : "s"} skipped: already categorized with a note, matched by a rule, or not an expense.`;
+}
+
 type CategorizeRequestData = {
   ids?: number[];
   limit?: number;
@@ -453,7 +464,7 @@ export async function runGatewayAICategorizationForUser(
       requestedCount: 0,
       updatedCount: 0,
       skippedCount: prepared.skippedByRulesOrType,
-      skipReasons: ["Nothing left after rules."],
+      skipReasons: [emptyBatchReason(prepared.skippedByRulesOrType)],
       provider: GATEWAY_PROVIDER_LABEL,
     };
   }
@@ -507,7 +518,7 @@ export async function runPiAICategorizationForUser(
       requestedCount: 0,
       updatedCount: 0,
       skippedCount: prepared.skippedByRulesOrType,
-      skipReasons: ["Nothing left after rules."],
+      skipReasons: [emptyBatchReason(prepared.skippedByRulesOrType)],
       provider: PI_PROVIDER_LABEL,
     };
   }
