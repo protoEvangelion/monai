@@ -308,6 +308,7 @@ function Setup() {
   const [waiting, setWaiting] = useState<{ stopBefore: number | null; waitingCount: number } | null>(
     null,
   );
+  const [origin, setOrigin] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -335,6 +336,10 @@ function Setup() {
   // The origin is baked in here, not resolved at runtime: the script runs on
   // amazon.com, where localStorage belongs to Amazon, not to us. The stop date
   // is baked for the same reason — the script cannot read Monai's database.
+  useEffect(() => {
+    setOrigin(window.location.origin);
+  }, []);
+
   useEffect(() => {
     const stopBefore = waiting?.stopBefore ? localDateStamp(waiting.stopBefore) : null;
     const source = bookmarkletSource
@@ -365,7 +370,9 @@ function Setup() {
           </a>
           <span className="text-xs text-muted-foreground">
             Dragging saves the script as a bookmark. It is not a link to this page. The
-            script is embedded in the bookmark, so drag it again after an update.
+            script is embedded in the bookmark, so drag it again after an update. This
+            button hands results back to {origin} — a bookmark dragged from another host
+            (localhost, an old preview URL) will send its report there.
           </span>
         </li>
         <li className="flex flex-col gap-1">
