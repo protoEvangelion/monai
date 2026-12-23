@@ -88,6 +88,34 @@
   min-width: 0;
 }
 
+/*
+ * iOS zooms the page into any focused field whose font-size is under 16px, then
+ * pans that zoomed page on every keystroke to keep the caret in view. That is
+ * the jump you saw when tapping a note cell or the category search box: the
+ * first tap zooms, then each letter nudges the pan again. A 16px floor on touch
+ * devices is the documented way to stop the focus zoom while keeping the
+ * smaller type sizes on desktop, where no zoom happens.
+ */
+/*
+ * Lives in `base` on purpose. Only `!important` beats Mantine's own input rules
+ * (MRT pins its filter inputs to 0.75rem with `!important`), and important
+ * declarations resolve the other way round: the *earliest* layer wins. `base`
+ * is the first layer declared at the top of this file.
+ */
+@layer base {
+  @media (any-pointer: coarse) {
+    :where(
+        input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not(
+            [type="color"]
+          ),
+        textarea,
+        select
+      ) {
+      font-size: 16px !important;
+    }
+  }
+}
+
 @source "../node_modules/@heroui/theme/dist/**/*.{js,ts,jsx,tsx}";
 
 @custom-variant dark (&:is(.dark *));

@@ -66,7 +66,12 @@ export function TransactionCategoryCell({
         className="w-full max-w-80 overflow-hidden rounded-2xl border border-divider p-0 shadow-2xl"
         onClick={(event) => event.stopPropagation()}
       >
-        <div role="dialog" className="flex max-h-[min(30rem,calc(100vh-4rem))] min-h-0 flex-col">
+        {/* Fixed height, not max-height: the list is filtered on every keystroke,
+            and a shrinking list would re-center the dialog under the caret. */}
+        <div
+          role="dialog"
+          className="flex h-[min(30rem,calc(100dvh-4rem))] min-h-0 flex-col"
+        >
           <input
             ref={searchInputRef}
             value={catSearch}
