@@ -560,9 +560,32 @@
     throw new Error("Timed out waiting for the next payments page.");
   };
 
+  /* Amazon throttles bursts of order-page requests by leaving a connection open
+   * with no response. Without a deadline the whole run sits on that one fetch
+   * forever and never hands anything over. */
+  const ORDER_FETCH_TIMEOUT_MS = 15000;
+
   const fetchOrderHtml = async (url) => {
-    const res = await fetch(url, { credentials: "include", redirect: "follow" });
-    const html = await res.text();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ORDER_FETCH_TIMEOUT_MS);
+    let res;
+    let html;
+    try {
+      res = await fetch(url, {
+        credentials: "include",
+        redirect: "follow",
+        signal: controller.signal,
+      });
+      html = await res.text();
+    } catch (error) {
+      throw new Error(
+        error && error.name === "AbortError"
+          ? `Timed out after ${ORDER_FETCH_TIMEOUT_MS}ms fetching the order page`
+          : String(error),
+      );
+    } finally {
+      clearTimeout(timer);
+    }
     if (
       /\/ap\/signin/i.test(res.url || "") ||
       html.includes("Sign in or create account") ||
@@ -857,6 +880,7 @@
     // wait for every remaining order — a run over 200 orders would take half an
     // hour. Three misses and the fallback is off, with the reason recorded.
     let frameMisses = 0;
+    let failedRun = 0;
 
     for (const [index, payment] of toFetch.entries()) {
       say(`order ${index + 1}/${toFetch.length}…`);
@@ -906,10 +930,20 @@
         });
       } catch (error) {
         orderDiagnostics.failed += 1;
+        failedRun += 1;
         if (orderDiagnostics.errors.length < 3) {
           orderDiagnostics.errors.push(`${payment.order_id}: ${String(error)}`.slice(0, 200));
         }
         orders.push({ order_id: payment.order_id, error: String(error) });
+        // Three failures in a row (throttled, signed out, timed out) will not fix
+        // themselves by trying the remaining fifty. Ship what we have.
+        if (failedRun >= 3) {
+          console.warn("[monai-amazon] three order fetches failed in a row, stopping early");
+          break;
+        }
+      }
+      if (orderDiagnostics.failed === 0 || orders[orders.length - 1]?.error === undefined) {
+        failedRun = 0;
       }
     }
 
